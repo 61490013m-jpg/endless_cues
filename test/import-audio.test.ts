@@ -1,11 +1,15 @@
-// What a QLab workspace's Audio and Fade cues bring across of rate and the integrated fade.
+// What a QLab workspace's Audio and Fade cues bring across of rate and the integrated fade, and of a musical's tracks,
+// clicks and slices; what the import flags, and the report the show keeps.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { importQlab, envelopeOf } from '../core/import/qlab';
 import * as show from '../core/show/show';
-import type { Cue } from '../core/show/types';
+import * as showCheck from '../core/show/check';
+import { DESKS } from './users/materials';
+import type { Cue, ShowDoc } from '../core/show/types';
 
 test('an Audio cue’s rate comes across, with a note to check its pitch', () => {
   const file = path.join(__dirname, 'fixtures/small.qlab5');
@@ -45,4 +49,61 @@ test('an integrated fade as QLab 5.6 saves it: the main level along a custom cur
   // not locked to the cue: over the fade's own time from the cue's start
   const free = envelopeOf(fade([[0, 1], [1, 0]], { lockFadeToCue: false }), 1, 20)!;
   assert.deepEqual([free[0][0], free[free.length - 1]], [1, [5, -60]]);
+});
+
+// The workspace a virtual user brings (test/users/materials/songbook.qlab5), with its sounds beside it.
+function songbook() {
+  const desk = fs.mkdtempSync(path.join(os.tmpdir(), 'ec-songbook-'));
+  DESKS.marcus(desk);
+  const file = path.join(desk, 'Songbook', 'Songbook.qlab5');
+  return importQlab(fs.readFileSync(file), { file });
+}
+const named = (doc: ShowDoc, name: string) => { let hit = null as Cue | null; show.walk(doc, (c) => { if (c.name === name) hit = c; }); return hit!; };
+
+test('a click QLab sent to outputs 3 and 4 alone comes across on them, at its level, and flagged to check', () => {
+  const { doc } = songbook();
+  const click = named(doc, 'Opening click');
+  assert.deepEqual(click.outputs, [{ 3: 0 }, { 4: 0 }], 'its left on 3, its right on 4, nothing on 1–2');
+  assert.equal(click.gainDb, 0, 'at 0 dB: not silent');
+  assert.equal(click.flagged, true);
+  assert.match(String(click.notes), /^From QLab: had its own output routing: it came across as outputs 3–4/);
+  // the tracks stay on their bus, at their level
+  const track = named(doc, 'Opening track');
+  assert.equal(track.outputs, undefined);
+  assert.equal(track.gainDb, -6);
+});
+
+test('the Finale’s slices: a stretch four times, then the bows vamp 0:30–0:38 until it is devamped', () => {
+  const finale = named(songbook().doc, 'Finale track');
+  assert.deepEqual(finale.loops!.map((l) => [l.start, l.end, l.count ?? null, !!l.hold]), [[20, 30, 4, false], [30, 38, null, true]]);
+});
+
+test('an imported Mic cue waits, disarmed, for its input to be chosen; every cue the report names is flagged with its line', () => {
+  const { doc, report } = songbook();
+  const mic = named(doc, 'Reverb return up');
+  assert.equal(mic.armed, false);
+  assert.equal(mic.input, undefined);
+  assert.ok(report.issues.some((i) => i.id === mic.id && /disarmed until you choose its input/.test(i.why)));
+  const tc = named(doc, 'Timecode to the lighting desk');
+  assert.equal(tc.flagged, true);
+  assert.match(String(tc.notes), /^From QLab: was a Timecode cue.*Check it/);
+  for (const i of report.issues) if (i.id && !i.info) { let c = null as Cue | null; show.walk(doc, (x) => { if (x.id === i.id) c = x; }); assert.ok(!c || c.flagged, `${i.cue} is flagged`); }
+  // the user's own notes stay, after the import's line
+  const opening = named(doc, 'Opening');
+  assert.equal(opening.notes, 'Vamp bars 9-12 until the scene change is done.', 'a cue the report does not name is left as it was');
+  assert.ok(!opening.flagged);
+});
+
+test('the import report is kept in the show (through a save) with what came across, and Check counts the flagged cues', () => {
+  const { doc, report } = songbook();
+  const back = show.normalise(JSON.parse(show.stringify(doc))).doc;
+  assert.deepEqual(back.imported!.summary, report.summary);
+  assert.equal(back.imported!.counts.cues, report.counts.cues);
+  assert.equal(back.imported!.made.audio, 6, 'six Audio cues came across');
+  assert.equal(back.imported!.made.group, 3, 'and the three numbers’ groups');
+  assert.equal(show.normalise({ format: 'endless-cues-show', version: 1, lists: [] }).doc.imported, undefined, 'a show that was not imported has none');
+  let flagged = 0; show.walk(back, (c) => { if (c.flagged) flagged++; });
+  assert.ok(flagged >= 5);
+  assert.match(showCheck.summary(showCheck.checkShow(back), flagged), new RegExp(`· ${flagged} flagged$`));
+  assert.equal(showCheck.summary([], 2), 'Nothing wrong · 2 flagged');
 });

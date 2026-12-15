@@ -151,8 +151,8 @@ test('Web remote: the page and commands need the key; a view-only remote cannot 
   const port = await freeTcp();
   const cmds: string[] = [];
   const snapshot = () => ({ show: { title: 'T' }, rows: [{ id: 'a', depth: 0, number: '1', name: 'One', type: 'memo' }], engine: { listName: 'Main', playhead: 'a', live: [], paused: [], disarmed: [], active: [] } });
-  const m = webRemote.create({ log() {}, changed() {}, host: { cmd: (c: HostCommand) => { cmds.push(c.op); return { ok: true }; }, snapshot } as unknown as HostApi } as unknown as ModuleContext);
-  m.start({ port, key: 'k1', control: true });
+  const m = webRemote.create({ log() {}, changed() {}, host: { cmd: (c: HostCommand) => { cmds.push(c.op); return { ok: true }; }, snapshot, remoteKey: () => 'k1' } as unknown as HostApi } as unknown as ModuleContext);
+  m.start({ port, control: true });
   await sleep(40);
   const get = (path: string, opts: RequestInit = {}) => fetch(`http://127.0.0.1:${port}${path}`, opts);
   assert.equal((await get('/')).status, 403);
@@ -162,7 +162,7 @@ test('Web remote: the page and commands need the key; a view-only remote cannot 
   assert.deepEqual(cmds, ['go']);
   assert.match(m.status().urls[0], /\?k=k1$/);
   m.stop();
-  m.start({ port, key: 'k1', control: false });
+  m.start({ port, control: false });
   await sleep(40);
   assert.equal((await get('/cmd?k=k1', { method: 'POST', body: JSON.stringify({ op: 'go' }) })).status, 403);
   m.stop();

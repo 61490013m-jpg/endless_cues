@@ -6,6 +6,7 @@
  *   sectionAt(tempo, t)        → the section a place in the track is in
  *   editTempo(tempo, edit)     → a tempo changed by hand (a section's bpm or bar, "1 is here", a new section)
  *   gridOf(tempo, length)      → { beats, downbeats }                   the seconds the engine quantises to
+ *   lentTempo(cue, group)      → { tempo, from } | null                 a tempo a cue with none takes from one playing beside it
  *
  * A tempo is { bpm, first, bar }: `first` is the time of a downbeat (any one), `bar` the beats in a bar (4).
  * Beats run from it both ways at 60 / bpm. That is all a steady track needs, and it is two numbers a person can
@@ -32,7 +33,8 @@
  *
  * Measured on real tracks with known tempos and on made ones: where a track has a pulse, the right tempo is
  * the answer or one of `others` (half or double time, or a dotted reading: 76 for 114); tracks without one
- * (pads, rain, rubato, scattered hits) score under MIN_CONFIDENCE. Not told apart: a shuffle (a beat in
+ * (pads, rain, rubato, scattered hits) score under MIN_CONFIDENCE, and so does one whose grid holds nowhere in
+ * it (`covers` 0: a pad whose loudness ripples at a steady rate read as 130 bpm before that rule). Not told apart: a shuffle (a beat in
  * three) from the straight tempo half as fast again, and quiet music whose onsets are too soft to see.
  */
 /** A beat grid: its tempo, and the time of one of its beats. */
@@ -286,7 +288,9 @@ function tempoOf(x: Float32Array | null | undefined, rate: number, { min = 60, m
   };
   const { t: main, passed } = lift(read({ bpm: picks[0].bpm, first: picks[0].first }));
   const steady = passed.length ? steadyOf(main.bpm) : picks[0].steady;
-  const confidence = steady >= 0.1 ? picks[0].clarity : Math.min(picks[0].clarity, steady);
+  // a grid that holds nowhere in the track (no stretch where half its beats are struck) is no beat, however clearly the
+  // envelope repeats: a pad's own waveform can ripple the loudness at a steady rate and look like a pulse of 130
+  const confidence = !(main.held.covers > 0) ? 0 : steady >= 0.1 ? picks[0].clarity : Math.min(picks[0].clarity, steady);
   const others: { bpm: number; first: number; covers: number }[] = [];
   for (const o of [...passed.reverse(), ...picks.slice(1).filter((p) => p.clarity >= picks[0].clarity * 0.5).map((p) => ({ ...p, held: holdsOf(on, n, fps, p) }))]) {
     if (apart(o, main) && others.every((p) => apart(o, p))) others.push({ bpm: o.bpm, first: o.first, covers: o.held.covers });
@@ -444,4 +448,34 @@ function editTempo(tempo: TempoIn | null | undefined, e: TempoEdit) {
   return cleanTempo({ ...all[0], ...(tempo!.confidence != null && !typed ? { confidence: tempo!.confidence } : {}), sections: all.slice(1) });
 }
 
-export { tempoOf, tempoMap, gridOf, cleanTempo, editTempo, sectionsOf, sectionAt, onsetEnvelope, MIN_CONFIDENCE };
+/** A cue as lentTempo reads it: an Audio cue, or the group it is in. */
+export interface TempoCue { id: string; type: string; name?: string; number?: string; tempo?: TempoIn | null; from?: number; preWait?: number; rate?: number; armed?: boolean; mode?: string; children?: TempoCue[] }
+
+/**
+ * The bars a sound with no tempo of its own is played to, when it is started with one that has a tempo: a track
+ * and its click in one group that starts them together. The track itself may have no beat to hear (a pad, a
+ * string bed) or a wrong one; the click is the band's beat. Returns { tempo, from } (`tempo` in the track's own
+ * seconds, `from` the cue it came from), or null: the cue has a tempo of its own, is not in such a group, or
+ * nothing beside it has one. Only a group that starts its cues together (a timeline) lends, and only between
+ * sounds that play at the same rate; each one's Start and pre-wait are allowed for, so the click's bar lines fall
+ * where the track is when the click is on them. The first such cue in the group lends.
+ */
+function lentTempo(cue: TempoCue | null | undefined, group: TempoCue | null | undefined): { tempo: TempoValue; from: TempoCue } | null {
+  if (!cue || cue.type !== 'audio' || cleanTempo(cue.tempo)) return null;
+  if (!group || group.type !== 'group' || (group.mode && group.mode !== 'timeline')) return null;
+  const rate = (c: TempoCue) => Number(c.rate) > 0 ? Number(c.rate) : 1, num = (v: unknown) => Number(v) || 0;
+  for (const k of group.children || []) {
+    if (k === cue || k.id === cue.id || k.type !== 'audio' || k.armed === false || !cleanTempo(k.tempo)) continue;
+    if (Math.abs(rate(k) - rate(cue)) > 1e-6) continue;
+    // where the track is when the click is at p: p − the click's Start + the track's Start, and the pre-waits between them
+    const d = num(cue.from) - num(k.from) + rate(cue) * (num(k.preWait) - num(cue.preWait));
+    const all = sectionsOf(k.tempo).map((x) => ({ ...x, from: x.from + d, first: x.first + d }));
+    let top = 0;
+    all.forEach((x, i) => { if (x.from <= 0) top = i; });
+    const tempo = cleanTempo({ bpm: all[top].bpm, first: all[top].first, bar: all[top].bar, sections: all.slice(top + 1) });
+    if (tempo) return { tempo, from: k };
+  }
+  return null;
+}
+
+export { tempoOf, tempoMap, gridOf, cleanTempo, editTempo, sectionsOf, sectionAt, lentTempo, onsetEnvelope, MIN_CONFIDENCE };

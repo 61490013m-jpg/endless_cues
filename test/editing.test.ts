@@ -116,7 +116,8 @@ test('templates: a new cue starts from its type’s template; what belongs to th
   assert.equal(made.stopTarget, true); assert.equal(made.name, undefined); assert.equal(made.number, undefined);
   // it is kept by the show file, and a show without any reads as none
   assert.deepEqual(show.normalise(JSON.parse(show.stringify(doc))).doc.settings.templates.fade!.db, -30);
-  assert.deepEqual(show.newShow('x').settings.templates, {});
+  assert.deepEqual(show.newShow('x').settings.templates, { audio: { bus: 'music' } }, 'a new show’s sounds start on its Music bus');
+  assert.deepEqual(show.normalise({ format: 'endless-cues-show', version: 1, lists: [] }).doc.settings.templates, {});
   assert.deepEqual(show.newShow('x').settings.editing, { autoNumber: true, numberStep: 1, lockPlayhead: true, longSoundsToMusic: false });
 });
 

@@ -42,7 +42,8 @@ write_workspace(os.path.join(here, 'glass-orchard.qlab5'), 'The Glass Orchard', 
 # ── a musical: the playback operator's workspace ──────────────────────────
 def song(n, name, track, click, slices=(), **more):
     t = audio('M-T%d' % n, '', name + ' track', A(track), level=DB(-6), slices=list(slices), **more)
-    c = audio('M-C%d' % n, '', name + ' click', A(click), level=0.0, extra=[knob(0, 3, 1.0), knob(0, 4, 1.0)])     # the click goes to outputs 3 and 4 only
+    # the click goes to outputs 3 and 4 only: its left to 3 and its right to 4, nothing to 1 and 2, its main level at 0 dB
+    c = audio('M-C%d' % n, '', name + ' click', A(click), level=DB(0), extra=[knob(1, 1, 0.0), knob(2, 2, 0.0), knob(1, 3, 1.0), knob(2, 4, 1.0)])
     return t, group('M-G%d' % n, str(n * 10), name, 3, [t, c], colorName='green')
 
 open_t, opening = song(1, 'Opening', 'opening.wav', 'click-opening.wav', [Obj('AudioSlice', time=16.0, playCount=1, infiniteLoop=False), Obj('AudioSlice', time=24.0, playCount=1, infiniteLoop=True)])
@@ -53,7 +54,8 @@ ballad_t, ballad = song(2, 'Ballad', 'ballad.wav', 'click-ballad.wav')
 patch = cue('MIDICue', 'M-MIDI', '21', 'Keys 2 patch change')
 verb = cue('MicCue', 'M-MIC', '22', 'Reverb return up')
 ballad_out = fade('M-F2', 'Ballad out', ballad_t, 0.0, 4, stop=True, number='23')
-finale_t, finale = song(3, 'Finale', 'finale.wav', 'click-finale.wav', [Obj('AudioSlice', time=20.0, playCount=4, infiniteLoop=False), Obj('AudioSlice', time=30.0, playCount=1, infiniteLoop=True)], rate=1.0)
+# (a slice's count is the count of the stretch that ends at it: 0:20-0:30 four times, then the bows vamp 0:30-0:38 until devamped)
+finale_t, finale = song(3, 'Finale', 'finale.wav', 'click-finale.wav', [Obj('AudioSlice', time=20.0, playCount=1, infiniteLoop=False), Obj('AudioSlice', time=30.0, playCount=4, infiniteLoop=False), Obj('AudioSlice', time=38.0, playCount=1, infiniteLoop=True)], rate=1.0)
 fin_devamp = cue('DevampCue', 'M-D3', '31', 'Out of the bows vamp', cueTarget=finale_t, devampType=1, fireNextCueAtMomentLoopEnds=False)
 fin_load = cue('LoadCue', 'M-L3', '32', 'Rehearsal: Finale from bar 33', cueTarget=finale_t, loadTime=30.0, armed=False)
 fin_out = fade('M-F3', 'Finale button', finale_t, 0.0, 1.5, stop=True, number='33')

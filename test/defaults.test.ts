@@ -8,6 +8,9 @@ import * as show from '../core/show/show';
 import * as kinds from '../core/audio/kinds';
 import { TYPES, COMMON } from '../core/show/cue-types';
 import { importQlab } from '../core/import/qlab';
+import * as templates from '../core/show/templates';
+import * as starters from '../core/assistant/starters';
+import type { FolderEntry } from '../core/assistant/starters';
 import { rig } from './helpers';
 import type { ShowDoc } from '../core/show/types';
 import type { CueEngine } from '../core/engine/cue-engine';
@@ -26,7 +29,9 @@ function clever(doc: ShowDoc) {
   if (s.midi.mscIn) on.push('MIDI Show Control in');
   if (Object.values(s.midi.commands).some(Boolean)) on.push('MIDI show commands');
   if (s.editing.longSoundsToMusic) on.push('long sounds to the Music bus');
-  if (Object.keys(s.templates).length) on.push('a cue template');
+  // (a new show's sounds start on its Music bus: a template that names a bus, which decides nothing by itself)
+  const plainBus = (ty: string, v: object) => ty === 'audio' && JSON.stringify(Object.keys(v)) === '["bus"]';
+  if (Object.entries(s.templates).some(([ty, v]) => v && !plainBus(ty, v))) on.push('a cue template');
   if (s.rig.devices.length) on.push('a device');
   if (s.rig.checks.length || s.rig.script) on.push('a checklist or a script');
   for (const [id, m] of Object.entries(doc.modules)) if (m.enabled) on.push(`the ${id} module`);
@@ -43,13 +48,37 @@ test('a new show is a plain cue list: nothing that analyses, decides or acts by 
   assert.deepEqual(Object.keys(doc.modules).sort(), ['backup-link', 'lighting-desk', 'osc-control', 'show-feedback', 'web-remote']);
 });
 
+test('the web remote, turned on, allows GO and Panic only: its faders and Load to Time are a second switch, off', () => {
+  const doc = show.newShow('x');
+  assert.equal(doc.modules['web-remote'].control, true);
+  assert.equal(doc.modules['web-remote'].levels, false);
+  // (a show saved before the faders had a switch of their own keeps them, as it had them; one never given the remote starts without)
+  const old = show.normalise({ format: 'endless-cues-show', version: 1, lists: [], modules: { 'web-remote': { enabled: true, port: 8137, control: true } } }).doc;
+  assert.equal(old.modules['web-remote'].levels, true);
+  assert.equal(show.normalise({ format: 'endless-cues-show', version: 1, lists: [] }).doc.modules['web-remote'].levels, false);
+});
+
 test('a new cue of any type starts plain: no quantise, ducking, fading of others or auto-load', () => {
   const quiet: Record<string, unknown> = { onBeat: 'now', fadeOthers: 0, duckOthers: 0, autoLoad: false, beatLead: 0, blend: '' };
   for (const [type, def] of Object.entries(TYPES)) {
     for (const f of [...COMMON, ...def.fields]) if (f.key in quiet) assert.equal(f.default ?? quiet[f.key], quiet[f.key], `${type}.${f.key}`);
   }
-  assert.equal(TYPES.audio.fields.find((f) => f.key === 'bus')!.default, 'effects');
+  assert.equal(TYPES.audio.fields.find((f) => f.key === 'bus')!.default, 'effects', 'a cue that names no bus, as one in a show saved before, plays on Effects');
   assert.equal(TYPES.audio.fields.find((f) => f.key === 'tempo')!.default, undefined, 'no sound starts with a tempo');
+});
+
+test('a new show’s new sounds start on its Music bus; a show saved before keeps them on Effects', () => {
+  const doc = show.newShow('x');
+  assert.deepEqual(templates.templateFor(doc, 'audio'), { bus: 'music' });
+  assert.equal(templates.withTemplate(doc, { type: 'audio', file: 'a.wav' }).bus, 'music', 'the toolbar and a dropped sound');
+  const plan = starters.folderPlan([{ path: '01 Tide.wav', kind: 'sound', usedBy: [] }] as FolderEntry[], { bus: templates.templateFor(doc, 'audio').bus as string });
+  assert.equal((plan.ops[0] as { cue: { bus?: string } }).cue.bus, 'music', 'cues made from a folder');
+  assert.equal(show.normalise(JSON.parse(show.stringify(doc))).doc.settings.templates.audio!.bus, 'music', 'kept through a save');
+  // a show file from before names no template: its sounds stay where they were
+  const old = show.normalise({ format: 'endless-cues-show', version: 1, lists: [] }).doc;
+  assert.deepEqual(old.settings.templates, {});
+  assert.equal(templates.withTemplate(old, { type: 'audio', file: 'a.wav' }).bus, undefined);
+  assert.equal(old.settings.editing.longSoundsToMusic, false, 'and nothing listens to a sound to choose its bus');
 });
 
 test('a show that has something switched on keeps it', () => {

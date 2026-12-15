@@ -345,7 +345,7 @@ async function run({ host, win, check, until, page, sleep, shot }: Pick<Smoke, '
   await page(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', metaKey: ${process.platform === 'darwin'}, ctrlKey: ${process.platform !== 'darwin'}, bubbles: true }))`);
   await until(() => has('.modal nav'), 2000);
   await page(`(async () => { document.querySelector('.modal nav [data-section="integrations"]').click(); await new Promise((r) => setTimeout(r, 0)); document.querySelector('.modal .settings-subtabs [data-section="network"]').click(); })()`);
-  check('Settings ▸ Integrations ▸ Network points at the Rig for equipment with commands', await until(async () => /Devices with named commands are in the Rig/.test((await text('.modal .pane')) || ''), 3000));
+  check('Settings ▸ Integrations ▸ Network points at the Rig for the show’s equipment (no patches: no patch list)', await until(async () => /Each piece of equipment is a device in the Rig/.test((await text('.modal .pane')) || '') && !/Add a patch/.test((await text('.modal .pane')) || ''), 3000));
   await page(`document.querySelector('.modal .close').click()`);
   await until(async () => !(await has('.modal')), 2000);
 
@@ -362,7 +362,9 @@ async function run({ host, win, check, until, page, sleep, shot }: Pick<Smoke, '
   require('../../examples/make-demo').writeWav(path.join(sounds, '01 Overture.wav'), new Float32Array(4410));
   const r = await page<{ ok?: boolean }>(`window.ec.app({ op: 'start-in-folder', path: ${JSON.stringify(sounds)} })`);
   check('Start from a folder makes that folder the show: a show.json beside the sounds, named for the folder, and no cues made', r && r.ok && await until(() => snap().show.dir === sounds && snap().show.title === 'Spring Concert', 3000) && fs.existsSync(path.join(sounds, 'show.json')) && fs.existsSync(path.join(sounds, '01 Overture.wav')) && snap().rows.length === 0, [r, snap().show]);
-  check('…and nothing else is put in the folder (no empty media folder beside their sounds)', fs.readdirSync(sounds).sort().join() === '01 Overture.wav,show.json', fs.readdirSync(sounds));
+  check('…and nothing else is put in the folder but its first version (no empty media folder beside their sounds)', fs.readdirSync(sounds).sort().join() === '01 Overture.wav,show.json,versions', fs.readdirSync(sounds));
+  check('…and the window says once that the folder is the show now', /“Spring Concert” is the show now/.test(String((host.snapshot() as unknown as { notice: string | null }).notice || '')), (host.snapshot() as unknown as { notice: unknown }).notice);
+  check('…its first version is the show as it started', (host.document.listVersions()[0] || { note: '' }).note === 'as started', host.document.listVersions());
   check('…and the assistant’s drawer opens on it, saying what is in the folder', await until(async () => /^1 sound not in a cue yet\./.test((await text('[data-first] .fline')) || ''), 3000), await text('[data-assistant] .drawer-body'));
   win.webContents.send('ec-menu', 'assistant');
   host.openUntitled();

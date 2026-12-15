@@ -90,9 +90,40 @@ async function run({ host, win, check, until, page, sleep, shot: take }: Pick<Sm
     return { list: Math.round(l.getBoundingClientRect().height), need: 24 + 4 * row, inspector: i ? Math.round(i.getBoundingClientRect().height) : 0, playing: p ? Math.round(p.getBoundingClientRect().height) : 0, fits: document.querySelector('.centre').scrollHeight <= document.querySelector('.centre').clientHeight + 1 }; })()`);
   check('at 1000×700 with the Playing strip folded out and the inspector showing, the list keeps its header and four rows', room.list >= room.need - 1 && room.inspector > 0 && room.playing > 0, room);
   await shot('tabs-3-list-room-1000x700');
-  host.cmd({ op: 'panic', hard: true });
   await click('.playing [data-more]');
   win.setContentSize(1480, 940); await sleep(250);
+
+  // ── Show mode with a sound playing: the mixer locked, the track's time read from a step back, Skip beside the
+  // place marked, and leaving Show mode asks first ──
+  await click('[data-tab="show"]');
+  await until(() => snap().mode === 'show', 2000);
+  check('in Show mode the mixer is drawn locked: no knob, fader or Defaults takes a hand (Rec does: it records, it changes nothing heard), and its levels are still drawn',
+    await until(() => page(`(() => { const m = document.querySelector('[data-mixer]'); if (!m || m.dataset.mixerLocked !== 'true') return false; const f = m.querySelector('.fader input'); const live = [...m.querySelectorAll('h4 button')].filter((b) => !b.disabled).map((b) => b.textContent.trim()); return f.disabled && live.length === 2 && live.some((x) => /Rec/.test(x)) && live.includes('⚙') && m.querySelectorAll('.knob.locked .kdial').length > 0 && !m.querySelector('.knob [tabindex]') && !m.querySelector('.was button'); })()`), 2000));
+  const big = await page<number | null>(`(() => { const t = document.querySelector('.playing.show [data-playing-time]'); return t ? parseFloat(getComputedStyle(t).fontSize) : null; })()`);
+  check('…the playing track\'s place is as large as the standby', big != null && big >= 24, big);
+  const at0 = (snap().engine.active.find((a) => a.id === rain.id) || { elapsed: 0 }).elapsed;
+  await page(`(() => { const w = document.querySelector('.playing .wave'), r = w.getBoundingClientRect(); w.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + r.width * 0.8, clientY: r.top + r.height / 2 })); })()`);
+  check('…a click on the waveform marks the place, with Skip beside it on the waveform, and does not move the sound',
+    await until(() => has('.playing .wave [data-pin-tools] [data-pin-skip]'), 2000) && Math.abs((snap().engine.active.find((a) => a.id === rain.id) || { elapsed: -9 }).elapsed - at0) < 3);
+  await shot('tabs-4-show-mode-playing');
+  await click('[data-tab="edit"]');
+  check('…Edit with something playing asks first, and stays in Show mode until answered', await until(() => has('[data-leave-ask]'), 2000) && snap().mode === 'show');
+  await click('[data-leave-stay]');
+  check('…Stay in Show mode stays', await until(async () => !(await has('[data-leave-ask]')), 2000) && snap().mode === 'show');
+  await click('[data-tab="edit"]'); await until(() => has('[data-leave-sure]'), 2000);
+  await click('[data-leave-sure]');
+  check('…Leave Show mode leaves it', await until(() => snap().mode === 'edit', 2000));
+  await until(() => has('[data-reset]'), 2000);
+  await click('[data-reset]');
+  check('Reset with a sound playing asks "Sure? Reset"', await until(() => page(`/Sure/.test(document.querySelector('[data-reset]').textContent)`), 1500));
+  await sleep(3400);
+  check('…and the question goes after 3 s: Reset again, and the sound plays on', !(await page<boolean>(`/Sure/.test(document.querySelector('[data-reset]').textContent)`)) && snap().engine.active.some((a) => a.id === rain.id));
+  host.cmd({ op: 'panic', hard: true });
+  await until(() => !snap().engine.active.length, 3000);
+  await until(() => has('[data-active-head].idle'), 3000);       // (the window has been told too)
+  await click('[data-tab="show"]'); await until(async () => snap().mode === 'show' && (await page<boolean>(`!!document.querySelector('.app.show-mode')`)), 2000);
+  await click('[data-tab="edit"]');
+  check('…and with nothing playing, Edit is one click', await until(() => snap().mode === 'edit', 2000) && !(await has('[data-leave-ask]')));
 }
 
 export { run };

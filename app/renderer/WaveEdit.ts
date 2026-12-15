@@ -6,7 +6,7 @@
 //
 // Everything that changes the show is one edit through its ops (undo, the unsaved marks); a drag is drawn as it is
 // made and kept when the button is let go. In Show mode it is all drawn and nothing can be moved.
-import { html, useState, useEffect, useRef, cmd, setCue, clock, db, cx, keys, mod, t, tn } from './lib.js';
+import { html, useState, useEffect, useRef, cmd, setCue, clock, db, cx, keys, mod, parseTime, t, tn } from './lib.js';
 import * as Lanes from '../../core/audio/lanes.js';
 import { barsOf, sectionsOf } from './Tempo.js';
 import { toPos } from './Sidebar.js';
@@ -73,6 +73,22 @@ function valueText(spec: LaneSpec, v: number) {
   return `${f.text} ${f.unit}`.trim();
 }
 
+/** A point's value as it is typed into its box: a number in the line's own unit (dB, −100…100 for pan, Hz…). */
+function valueField(spec: LaneSpec, v: number) {
+  if (spec.kind === 'volume') return v <= spec.min ? '-inf' : String(Math.round(v * 10) / 10);
+  if (spec.kind === 'pan') return String(Math.round(v));
+  return String(quantize(spec.p, v, true));
+}
+/** A value typed for a point: in the line's unit ("-6", "−6 dB", "-inf"; "2k" for 2000), kept inside its range.
+ *  null: not a number. */
+export function typedValue(spec: Pick<LaneSpec, 'min' | 'max'>, text: string) {
+  const x = String(text).trim().toLowerCase().replace('−', '-').replace(/\s*(db|hz|%|st|ct|ms)$/, '');
+  if (x === '-inf' || x === 'inf' || x === '-∞') return spec.min;
+  const k = /k$/.test(x), n = Number(k ? x.slice(0, -1) : x) * (k ? 1000 : 1);
+  if (x === '' || !Number.isFinite(n)) return null;
+  return Math.max(spec.min, Math.min(spec.max, n));
+}
+
 /** A line's name as the window shows it: Volume, Pan, or a tool's setting ("Low-pass · Cutoff", core/audio/lanes.ts). */
 export function laneName(spec: LaneSpec) {
   if (spec.kind === 'volume') return t('Volume');
@@ -104,9 +120,12 @@ export function WaveEdit({ cue, duration, active, pin, onPick, locked = false, t
   const [msel, setMsel] = useState(-1);                 // the selected marker
   const [naming, setNaming] = useState(-1);             // the marker being renamed
   const [menu, setMenu] = useState<Menu | null>(null);               // { kind: 'lanes', anchor } | { kind: 'marker', x, t, i }
+  const [hover, setHover] = useState(-1);               // the point under the pointer: its time and value are shown
+  const [hint, setHint] = useState(false);              // a click beside the line: how to add a point is said
   const live = useRef({} as { view: View; start: number; span: number; dur: number; width: number });
   const setLane = (id: string) => { shown.lane = id; setLaneState(id); setSel(new Set()); };
-  useEffect(() => { setSel(new Set()); setMsel(-1); setNaming(-1); setMenu(null); }, [cue.id]);
+  useEffect(() => { setSel(new Set()); setMsel(-1); setNaming(-1); setMenu(null); setHover(-1); setHint(false); }, [cue.id]);
+  useEffect(() => { if (!hint) return undefined; const k = setTimeout(() => setHint(false), 4000); return () => clearTimeout(k); }, [hint]);
   useEffect(() => {
     let alive = true, tries = 0;
     setData(fine.get(file)); setView({ zoom: 1, start: 0 });
@@ -238,7 +257,7 @@ export function WaveEdit({ cue, duration, active, pin, onPick, locked = false, t
     if (!(dur > 0) || e.button !== 0) return;
     const m = where(e);
     try { box.current!.setPointerCapture(e.pointerId); } catch { /* a pointer that is already gone */ }
-    setMenu(null); setMsel(-1);
+    setMenu(null); setMsel(-1); setHint(false);
     if (!locked) {
       const i = pointAt(m);
       // ⌥ on the line between two points: bend it
@@ -277,7 +296,7 @@ export function WaveEdit({ cue, duration, active, pin, onPick, locked = false, t
     else setDrag({ kind: 'region', x0: m.x, t0: tOf(m.x), t1: tOf(m.x), moved: false });
   };
   const move = (e: PointerEvent) => {
-    if (!drag) return;
+    if (!drag) { if (dur > 0) { const i = pointAt(where(e)); if (i !== hover) setHover(i); } return; }
     const m = where(e), t = tOf(m.x);
     if (drag.kind === 'start') setDrag({ ...drag, t: r2(Math.max(0, Math.min(end - 0.05, t))) });
     else if (drag.kind === 'end') setDrag({ ...drag, t: r2(Math.max(from + 0.05, Math.min(dur, t))) });
@@ -307,7 +326,7 @@ export function WaveEdit({ cue, duration, active, pin, onPick, locked = false, t
     else if (d.kind === 'select') {
       const [x0, x1] = [Math.min(d.x0, d.x1), Math.max(d.x0, d.x1)], [y0, y1] = [Math.min(d.y0, d.y1), Math.max(d.y0, d.y1)];
       setSel(new Set(pts.map((p, k): [number[], number] => [p, k]).filter(([p]) => { const x = xOf(p[0]), y = yOf(spec, p[1], h); return x >= x0 && x <= x1 && y >= y0 && y <= y1; }).map(([, k]) => k)));
-    } else if (!d.moved) { if (onPick) onPick((d as RegionDrag).t0); }
+    } else if (!d.moved) { if (onPick) onPick((d as RegionDrag).t0); if (!locked) setHint(true); }
     else {
       const g = d as RegionDrag, s0 = r2(Math.min(g.t0, g.t1)), e0 = r2(Math.max(g.t0, g.t1));
       if (e0 - s0 >= 0.1) setCue(cue.id, { loops: [...(cue.loops || []), { start: s0, end: e0 }].sort((p, q) => p.start - q.start) }, 'add loop region');
@@ -404,7 +423,17 @@ export function WaveEdit({ cue, duration, active, pin, onPick, locked = false, t
   };
   const others: LaneSpec[] = lanes.filter((x: LaneSpec) => x.id !== spec.id && Lanes.pointsOf(cue, x.id).length);
   const ghost = drag && drag.kind === 'region' && drag.moved ? { a: Math.min(drag.t0, drag.t1), b: Math.max(drag.t0, drag.t1) } : null;
-  const tipPt = drag && drag.kind === 'points' && drag.moved ? drag.pts[drag.anchor] : null;
+  const tipPt = drag && drag.kind === 'points' && drag.moved ? drag.pts[drag.anchor] : !drag && hover >= 0 && pts[hover] ? pts[hover] : null;
+  // one point selected: its time and value, typed (the point moves to them; a time past another point's reorders them)
+  const one = !locked && sel.size === 1 && !drag ? [...sel][0] : -1;
+  const setPoint = (k: number, at: number | null, v: number | null) => {
+    if (at == null && v == null) return;
+    const p = pts[k];
+    const moved: LanePoint = [at == null ? p[0] : r2(Math.max(0, Math.min(dur || at, at))), v == null ? p[1] : v, ...(p[2] ? [p[2]] as const : [] as const)];
+    const next = pts.map((q, j): LanePoint => (j === k ? moved : [...q])).sort((x, y) => x[0] - y[0]);
+    put(next);
+    setSel(new Set([next.indexOf(moved)]));
+  };
   const box2 = drag && drag.kind === 'select' ? drag : null;
   const markerTip = drag && drag.kind === 'marker' && (drag.moved || drag.added) ? drag.markers[drag.i] : null;
   const loopTip = drag && drag.kind === 'loop' && drag.moved ? drag.loops[drag.i] : null;
@@ -415,6 +444,11 @@ export function WaveEdit({ cue, duration, active, pin, onPick, locked = false, t
     <div class="wavetop">
       <button class="btn small lane-pick" data-lane-pick title=${t('Which line is drawn and edited')} onClick=${(e: MouseEvent) => { const anchor = e.currentTarget as HTMLElement; setMenu((m) => (m && m.kind === 'lanes' ? null : { kind: 'lanes', anchor })); }}>${laneName(spec)} ▾</button>
       <span class="dim mono">${pts.length ? `${tn(pts.length, '{n} point', '{n} points')}${sel.size ? ` · ${t('{n} selected', { n: sel.size })}` : ''}` : ''}</span>
+      ${one >= 0 && pts[one] ? html`<span class="point-fields" data-point-fields key=${`${one}:${pts[one][0]}:${pts[one][1]}`}>
+        <label>${t('at')}</label><${PointBox} value=${clock(pts[one][0], 2)} width=${76} data-point-at title=${t('The point’s time')} onCommit=${(v: string) => { const n = parseTime(v); if (Number.isFinite(n) && n >= 0) setPoint(one, n, null); }} />
+        <${PointBox} value=${valueField(spec, pts[one][1])} width=${60} data-point-value title=${t('The point’s value')} onCommit=${(v: string) => setPoint(one, null, typedValue(spec, v))} />
+        <span class="dim">${spec.kind === 'chain' ? spec.p.unit || '' : spec.unit}</span></span>` : null}
+      ${hint && !pts.length ? html`<span class="dim" data-line-hint>${t('Click on the dashed line to add a point.')}</span>` : hint ? html`<span class="dim" data-line-hint>${t('Click on the line to add a point.')}</span>` : null}
       <span class="grow"></span>
     </div>
     ${menu && menu.kind === 'lanes' ? html`<${Pop} anchor=${menu.anchor} onClose=${() => setMenu(null)} width=${250} data-lane-menu>
@@ -446,7 +480,7 @@ export function WaveEdit({ cue, duration, active, pin, onPick, locked = false, t
       ${menu.i >= 0 ? html`<button class="sd-menu-item" onClick=${() => { setMenu(null); setNaming(menu.i); }}>${t('Rename')}</button><button class="sd-menu-item danger" onClick=${() => { setMenu(null); removeMarker(menu.i); }}>${t('Remove marker')}</button>` : null}
       ${(cue.markers || []).length > 1 ? html`<button class="sd-menu-item danger" data-remove-all-markers onClick=${() => { setMenu(null); setMsel(-1); setCue(cue.id, { markers: [] }, 'remove all markers'); }}>${t('Remove all markers')}</button>` : null}
     </div>` : null}
-    <div ref=${box} data-wavedit class=${cx('wave tall', !locked && 'drawing')} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up} onDblClick=${dbl} onContextMenu=${context}>
+    <div ref=${box} data-wavedit class=${cx('wave tall', !locked && 'drawing')} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up} onPointerLeave=${() => setHover(-1)} onDblClick=${dbl} onContextMenu=${context}>
       <canvas ref=${canvas}></canvas>
       ${barsOf(cue.tempo, dur).filter(inView).map((t) => html`<div class="barline" style=${`left:${left(t)}`}></div>`)}
       ${markers.filter((m) => inView(m.at)).map((m) => html`<div class="marker" style=${`left:${left(m.at)}`}></div>`)}
@@ -474,4 +508,13 @@ export function WaveEdit({ cue, duration, active, pin, onPick, locked = false, t
       <span class="dim wavehint">${locked ? t('Show mode: nothing moves.') : keys(t('Line: click adds · drag · ⌥ bends · ⌘ selects · double-click removes'))}</span>
     </div>
   </div>`;
+}
+
+/** A point's time or value, typed: Enter or leaving the box keeps it, Esc goes back. */
+function PointBox({ value, width, onCommit, ...rest }: { value: string; width: number; onCommit: (text: string) => void; [attr: string]: unknown }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const done = () => { const d = draft; setDraft(null); if (d !== null && d !== value) onCommit(d); };
+  return html`<input type="text" class="mono" ...${rest} style=${`width:${width}px`} value=${draft ?? value}
+    onInput=${(e: Event) => setDraft((e.target as HTMLInputElement).value)} onBlur=${done}
+    onKeyDown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur(); } if (e.key === 'Escape') { setDraft(null); (e.target as HTMLInputElement).blur(); } }} />`;
 }

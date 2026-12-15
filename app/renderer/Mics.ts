@@ -119,7 +119,7 @@ function Strip({ st, live, by, now, s, voices, selected, onSelect, editing, onDe
   const meterOut = t('out');       // i18n: short: beside a mic's output meter
   return html`<div class=${cx('mic-strip', selected && 'sel', keys.length && 'changed', muted && 'muted')} data-mic=${st.id} onClick=${onSelect}>
     <div class="mic-top">
-      ${naming ? html`<${TextBox} value=${st.name} onCommit=${(v: string) => { setNaming(false); if (v.trim() && v.trim() !== st.name) put('name', v.trim().slice(0, 40), 'rename mic'); }} />`
+      ${naming ? html`<${TextBox} grab value=${st.name} onCommit=${(v: string) => { setNaming(false); if (v.trim() && v.trim() !== st.name) put('name', v.trim().slice(0, 40), 'rename mic'); }} />`
         : html`<span class="nm" title=${editing ? t('{name} (double-click to rename)', { name: st.name }) : st.name} onDblClick=${() => editing && setNaming(true)}>${st.name}</span>`}
       ${noInput ? html`<span class="chip bad" data-mic-no-input title=${tn(Number(now.input && now.input.channels), 'The input gives {n} channel: nothing on this mic\'s', 'The input gives {n} channels: nothing on this mic\'s')}>${t('no input')}</span>` : null}
       ${replayed ? html`<span class="chip" title=${t('A take plays into this mic')}>${takeChip}</span>` : null}
@@ -177,15 +177,17 @@ function Designer({ d, s, info, now, voices, say, ask, picked }: { d: Design; s:
     const n = (name.trim() || (d.name ? `${d.name} copy` : '')).slice(0, 40);
     if (!n) { say(t('Give the new voice a name first.'), true); return; }
     const id = voiceIdFor(n, rig.voices);
-    const r = await edit([{ op: 'voice.add', id, voice: { ...voice(), name: n } }], `save voice ${n}`);
+    // (the mic it was designed on takes it, in the same edit: Done leaves the mic with the voice just saved)
+    const r = await edit([{ op: 'voice.add', id, voice: { ...voice(), name: n } }, ...(st ? [{ op: 'show.set' as const, path: `settings.mics.strips.${st.id}.voice`, value: id }] : [])], `save voice ${n}`);
     if (r && r.error) return;
+    if (st) cmd({ op: 'mics-clear', strip: st.id, keys: ['voice'] });
     await set({ base: id });
     setName('');
     say(t('Saved: {name}.', { name: n }));
   };
   const update = async () => {
     if (!own) return;
-    const r = await edit([{ op: 'voice.set', id: d.base, props: { chain: d.chain || null, eq: d.eq || null, gain: d.gain || null } }], `update voice ${own.name}`);
+    const r = await edit([{ op: 'voice.set', id: d.base, props: { chain: d.chain || null, eq: d.eq || null, gain: d.gain || null } }, ...(st && st.voice !== d.base ? [{ op: 'show.set' as const, path: `settings.mics.strips.${st.id}.voice`, value: d.base }] : [])], `update voice ${own.name}`);
     if (!(r && r.error)) say(t('{name} updated.', { name: own.name }));
   };
   const del = () => {

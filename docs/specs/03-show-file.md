@@ -46,13 +46,20 @@ A cue's `file` is relative to the show folder (`media/rain.wav`). Sounds dropped
   "modules": {
     "osc-control":   { "enabled": false, "replyPort": 53001, "passcodes": [ { "code": "4821", "view": true, "edit": false, "control": true } ], "noPasscode": { "view": true, "edit": false, "control": false } },   // a sender with no passcode never edits
     "lighting-desk": { "enabled": false, "kind": "etc-eos", "host": "", "port": 8000, "listenPort": 8001, "list": 1 },
-    "web-remote":    { "enabled": false, "port": 8137, "control": true, "key": "" }
+    "web-remote":    { "enabled": false, "port": 8137, "control": true, "levels": false }      // its key is this computer's (config.json), never in the show
   },
   "lists": [
     { "id": "list_…", "name": "Main", "cues": [ /* cues */ ] }
-  ]
+  ],
+  "imported": { "source": "Songbook.qlab5", "qlabVersion": "5.6.3", "title": "Songbook",      // a show made from a QLab workspace only
+                "counts": { "lists": 1, "cues": 22, "patches": 0 }, "made": { "audio": 6, "group": 3, "fade": 3 },
+                "summary": [ "22 Reverb return up: was a Mic cue: …" ] }
 }
 ```
+
+A new show's Audio template names its Music bus (`"templates": { "audio": { "bus": "music" } }`), so its new sounds start there; a show file that names no template (one saved before) keeps them on Effects, the bus an Audio cue that names none plays on. Settings ▸ Show lists the template and can clear it.
+
+**An imported show** keeps the import's report (`imported`, `core/import/qlab.ts`): File ▸ Import Report… and Check's *Import report* show it again, with what came across (`made`, a count of each type of cue) and what did not (`summary`, a line a kind of thing). Each cue the report names as not come across whole is flagged, its line first in its own notes (`From QLab: …`), so Check lists it until someone takes the flag off; a line that only says how something came across (a Light cue's levels, a timecode trigger, a Devamp's slices) flags nothing. An imported Mic cue comes in disarmed, on no input, until one is chosen.
 
 Where sound goes is in the show only when the show uses it ([05 · Audio](05-audio.md), "Where sound goes"). On a bus: `out` (the first of its pair of outputs), `reverb` and `delay` (sends, dB). In `settings.audio`: `outs` (`{ "3": { "name": "Click", "trim": -6 } }`), `auditionOut` (the first of the pair V plays to) and `fx` (`{ reverb: { secs, db, out }, delay: { secs, feedback, db, out } }`). On an Audio or Mic cue: `outputs` (a row per channel of the sound, each `{ "<output>": dB }`) and `eq` (`{ low, mid, high }` in dB).
 
@@ -128,7 +135,7 @@ Why operations rather than "send the new document": a batch is small enough to r
 
 Devices are reported as an operator reads them and not as a settings path: `device-added` and `device-removed` (`{ kind, id, label, text }`, `text` being the line a review shows: "prop · 10.0.0.42:53100 · 7 commands · asked every 2 s"), and `device-changed` (`{ kind, id, label, fields: [{ field, label, from, to }] }`; a changed command list is one field, "7 → 8 (added Strobe)"). `summary()` counts them as `devices`.
 
-`diffShows(a, b)` matches cues by id and reports, in an operator's terms: cues **added**, **removed**, **changed** (field by field, values formatted: `Level 0 dB → −8 dB`), **moved** (into a group, to another list, or reordered: only the cues that are out of place, by longest common subsequence), lists added / renamed / removed, and settings by path. `describe(changes)` makes one line of it, which is the note a version gets when you do not write one: `3: level −8 dB · Curtain call added`.
+`diffShows(a, b)` matches cues by id and reports, in an operator's terms: cues **added**, **removed**, **changed** (field by field, values formatted: `Level 0 dB → −8 dB`), **moved** (into a group, to another list, or reordered: only the cues that are out of place, by longest common subsequence), lists added / renamed / removed, and settings, each by its path (to put it back by) with words a person reads (`core/show/change-words.ts`): a `label` ("Mic rig", "Before the show", "Music: level"), `from` and `to` as words, and a sentence (`text`: "turned the mic rig on", "renamed Mic 1 to Keeper", "added a line to Before the show"). A field's value is said for what it is (a sound design by its preset's name or its tools, a volume line by its points), never as JSON; a setting with no name of its own is named by its part of the settings ("Lighting: a setting changed"). `describe(changes)` makes one line of it, which is the note a version gets when you do not write one, the save message and the Save button's list: `3: level −8 dB · Curtain call added · turned the mic rig on`.
 
 ## Saving
 
@@ -146,6 +153,11 @@ Nothing is kept until the show is saved. An edit changes the working document: i
 - **A show file that cannot be read** (cut short by a full disk or a power cut) is not a dead end while its folder has a saved version or a timed backup: `ShowDocument.open` throws `ShowUnreadable` naming what there is, the app asks, and with `rescue` the newest version (else the newest backup) is written as the show file, the journal's changes since come back on top of it as unsaved, and the unreadable file is kept beside it (`show.json.unreadable-<time>`).
 - **What a show file held that could not be kept as written** (a cue of a kind this version does not have, an id used twice) is said in the window when the show opens, and listed in the show log; before, it was only in the app's log.
 - **Save As** (`core/show/collect.ts`) brings every file a cue names: one inside the old show folder to the same place in the new one (so a folder of sounds that became a show arrives whole), one from anywhere else into `media/` with its cue re-aimed, sounds, videos, pictures and MIDI files alike. A file that is not there is said by name and its cue left as it was. The show file is written last: a folder that a full disk stopped half-way is not yet a show.
+  The undo steps carried over are re-aimed the same way (`collect.reaim`), so going back never points a sound outside the new folder. A title that is still its old folder's name (or a show with no folder yet) takes the new folder's name; a title the person set stays.
+- **The first versions.** An imported show, saved to a folder for the first time, gets the show as it was imported as its first version ("as imported", its sounds collected into the folder too), then the show as saved. A show made by Start from a Folder gets itself as it started ("as started") when the folder becomes a show, and the window says once that the folder is the show now.
+- **show.json changed outside the app is never written over in silence.** `ShowDocument` knows the file as it last read or wrote it, or as a change made to it outside was answered (`onDisk`). `save` reads the file first: changed since, and not answered, it throws `DiskChanged` unless told `over`, and the host asks the person (bring it in and save, when the two can both be kept; keep mine and save; cancel). Whatever the file held that is in no version and not about to be written is kept as a version first (author `outside`). The folder is watched whether or not agents are let in ([agents.md](../agents.md)).
+- **A proposal made before the show changed under it** (an agent's, or show.json's) is brought onto the show as it is when accepted (`core/show/outside.ts`, field by field: a cue renamed in one and given notes in the other keeps both), and refused in words only where both changed the same thing (`clashes`).
+- **No credential in a show.** The web remote's key is this computer's (config.json); a key an older app wrote into a show is read out when it opens, kept in config.json (`remoteKeys`), and dropped from the show by `normalise`, so the next save leaves it out.
 
 ## A show from another computer
 

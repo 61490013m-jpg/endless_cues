@@ -8,7 +8,7 @@
  *     true of this show and will work when pressed. `offline` marks an ask the built-in helper can do with
  *     no model. `next` is one short line, the next step, or empty: few words everywhere (the owner's rule).
  *
- *   folderPlan(listing, { from }) → { ops, count, numbers, groups, loops, tidied, texts, videos }
+ *   folderPlan(listing, { from, bus }) → { ops, count, numbers, groups, loops, tidied, texts, videos }   (`bus`: the one new sounds start on)
  *   folderOps(listing, { from })  → the ops alone (`from`: the first cue number to give; nextNumber(doc) is the usual one)
  *   said(plan)          → what was guessed, as the reply a person reads
  *     Cues for the sounds in the show folder that no cue uses yet: in the order their names give, named
@@ -19,6 +19,8 @@
  */
 import * as show from '../show/show';
 import * as devices from '../rig/devices';
+import * as scriptFile from '../rig/script';
+import * as templates from '../show/templates';
 import * as models from '../net/devices';
 import type { Cue, Device, ShowDoc } from '../show/types';
 import type { Op } from '../show/ops';
@@ -31,7 +33,9 @@ interface PlanCue { path: string; long: string; name: string; cues?: undefined }
 interface PlanGroup { key: string; by: string; name: string; cues: PlanCue[] }
 export type Plan = ReturnType<typeof folderPlan>;
 /** One thing the drawer offers to ask. `offline`: the built-in helper can do it with no model. */
-export interface Ask { label: string; text: string; offline: boolean; action?: string }
+export interface Ask { label: string; text: string; offline: boolean; action?: string;
+  /** an empty list's sounds, made into cues: also offered in the empty cue list itself, with their count */
+  sounds?: number }
 /** A way to have something answer (Settings, and the first screen with no model). */
 export interface SetupRow { id: string; label: string; says: string; found: boolean; set: string | null; open: string | null; signIn?: boolean }
 export interface FirstOptions {
@@ -66,7 +70,7 @@ const stem = (file: string) => file.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/_+
 const unnumbered = (s: string) => { const t = s.replace(/^\(?\d{1,3}[a-z]?\)?\s*[-–._)\s]\s*/i, '').trim(); return t || s; };
 function untidied(s: string) { let t = s; for (;;) { const u = t.replace(BOUNCE, '').trim(); if (!u || u === t) return t; t = u; } }
 
-function folderPlan(listing: FolderEntry[] = [], { from = 1 }: { from?: number } = {}) {
+function folderPlan(listing: FolderEntry[] = [], { from = 1, bus = '' }: { from?: number; bus?: string } = {}) {
   const sounds = listing.filter((e) => e.kind === 'sound' && !(e.usedBy || []).length && !/^props\//.test(e.path));
   // each sound: where it is, the scene its name begins with (if it does), and its name both ways
   const items = sounds.map((e) => {
@@ -101,7 +105,8 @@ function folderPlan(listing: FolderEntry[] = [], { from = 1 }: { from?: number }
   // every sound gets a whole number in the running order, so that it can be called; a group is not a thing to call
   let n = Math.max(1, Math.round(Number(from)) || 1) - 1;
   const first = n + 1;
-  const audio = (c: PlanCue) => ({ type: 'audio', number: String(++n), name: c.name, file: c.path });
+  // (on the bus the show's new sounds start on, its Audio template's: a new show's is its Music bus)
+  const audio = (c: PlanCue) => ({ type: 'audio', number: String(++n), name: c.name, file: c.path, ...(bus ? { bus } : {}) });
   // one GO a sound: a scene's sounds are a run of cues under a section heading (core/show/sections.ts), which never
   // plays; a group would fire them together, which is never what a folder of a scene's sounds means
   const ops = top.flatMap((t): Op[] => (t.cues
@@ -116,9 +121,58 @@ function folderPlan(listing: FolderEntry[] = [], { from = 1 }: { from?: number }
     videos: listing.filter((e) => e.kind === 'video' && !(e.usedBy || []).length).length,
   };
 }
-const folderOps = (listing: FolderEntry[], opts?: { from?: number }) => folderPlan(listing, opts).ops;
+const folderOps = (listing: FolderEntry[], opts?: { from?: number; bus?: string }) => folderPlan(listing, opts).ops;
 /** The number the next new cue takes: one more than the highest whole number in the show. */
 function nextNumber(doc: ShowDoc) { let top = 0; show.walk(doc, (c) => { const v = Number(c.number); if (Number.isFinite(v)) top = Math.max(top, Math.floor(v)); }); return top + 1; }
+
+/** A sound file's name as a cue would be called: "02 gulls FINAL.wav" → "gulls". */
+const soundName = (file: string) => untidied(unnumbered(stem(file.split('/').pop() || file))).toLowerCase();
+
+/**
+ * Cues for the script's marks that have none (core/rig/script.ts): each mark's number and name, the line it is
+ * called on quoted in its notes. A mark whose name a sound in the folder that no cue uses is called by (“Gulls”,
+ * 02 gulls FINAL.wav; a sound called “lamp hum loop” for the mark “Lamp hum”) is an Audio cue of that sound; any other
+ * is a Memo, to be made what it should be. Each goes after the cue with the number before its own. The file is named
+ * as the show's script, if it is not already.
+ *
+ *   scriptPlan(doc, showDir, file, listing) → { ok, why, file, marks, ops, sounds, memos }
+ */
+function scriptPlan(doc: ShowDoc, showDir: string | null | undefined, file: string, listing: FolderEntry[] = []) {
+  const sc = scriptFile.read(showDir, file);
+  const none = { ok: false, why: sc.why, file, marks: 0, ops: [] as Op[], sounds: 0, memos: 0, missing: [] as scriptFile.ScriptMark[] };
+  if (!sc.ok) return none;
+  const missing = scriptFile.compare(doc, sc.marks).missing;
+  const ops: Op[] = [];
+  if ((doc.settings.rig && doc.settings.rig.script) !== file) ops.push({ op: 'show.set', path: 'settings.rig.script', value: file });
+  const free = listing.filter((e) => e.kind === 'sound' && !(e.usedBy || []).length && !/^props\//.test(e.path));
+  const taken = new Set<string>();
+  const soundFor = (name: string) => {
+    const want = name.trim().toLowerCase();
+    if (!want) return null;
+    const ok = (e: FolderEntry) => !taken.has(e.path);
+    return free.find((e) => ok(e) && soundName(e.path) === want) || free.find((e) => ok(e) && soundName(e.path).startsWith(`${want} `)) || null;
+  };
+  // where each goes: after the cue (or the mark made just before) with the highest number below its own, in the first list
+  const list = doc.lists[0];
+  const placed: { n: number; at: string }[] = list.cues.filter((c) => c.number && Number.isFinite(Number(c.number))).map((c) => ({ n: Number(c.number), at: c.id }));
+  const bus = templates.templateFor(doc, 'audio').bus;
+  let sounds = 0, memos = 0;
+  for (const m of missing) {
+    const hit = soundFor(m.name);
+    if (hit) taken.add(hit.path);
+    const notes = m.quote ? `On “${m.quote}”` : '';
+    const ref = `mark${m.line}`;
+    const cue = hit
+      ? { type: 'audio', number: m.number, name: m.name || soundName(hit.path), file: hit.path, ...(typeof bus === 'string' && bus ? { bus } : {}), ...(notes ? { notes } : {}) }
+      : { type: 'memo', number: m.number, name: m.name || `Cue ${m.number}`, notes: [notes, `(${file} line ${m.line}: no sound in the folder is called “${m.name || m.number}”. Make it the cue it should be.)`].filter(Boolean).join('\n') };
+    if (hit) sounds++; else memos++;
+    const n = Number(m.number);
+    const before = Number.isFinite(n) ? placed.filter((p) => p.n < n).sort((a, b) => b.n - a.n)[0] : null;
+    ops.push({ op: 'cue.add', ref, cue, ...(before ? { after: before.at } : { list: list.id }) } as Op);
+    if (Number.isFinite(n)) placed.push({ n, at: `@${ref}` });
+  }
+  return { ok: true, why: '', file, marks: sc.marks.length, ops, sounds, memos, missing };
+}
 
 /** What the plan guessed, said plainly. The last sentence is always what was NOT done. */
 function said(plan: Plan) {
@@ -180,16 +234,23 @@ function first({ doc, showDir = null, folder = null, rig = null, imported = null
   const texts = files.filter((e) => e.kind === 'text' && !/^props\//.test(e.path) && !/^(AGENTS|CLAUDE)\.md$/.test(e.path) && !/\.(json|toml|yaml|csv|ino|h|cpp)$/i.test(e.path));
   const wasImported = !!imported || /^Imported from the QLab/.test(doc.notes || '');
   const asks: Ask[] = [];
-  const ask = (label: string, text?: string, offline = false, more: { action?: string } = {}) => asks.push({ label, text: text === undefined ? `${label}.` : text, offline, ...more });
+  const ask = (label: string, text?: string, offline = false, more: { action?: string; sounds?: number } = {}) => asks.push({ label, text: text === undefined ? `${label}.` : text, offline, ...more });
   let state: string, line: string, next: { label: string; text: string };
 
-  const soundsAsk = () => { if (sounds.length) ask(cues.length ? `Make cues for ${plural(sounds.length, 'unused sound')}` : `Make cues from ${sounds.length === 1 ? 'this sound' : `these ${sounds.length} sounds`}`, cues.length ? `Make cues for the ${plural(sounds.length, 'sound')} in this folder that no cue uses.` : `Make cues from the ${plural(sounds.length, 'sound')} in this folder.`, true); };
+  const soundsAsk = () => { if (sounds.length) ask(cues.length ? `Make cues for ${plural(sounds.length, 'unused sound')}` : `Make cues from ${sounds.length === 1 ? 'this sound' : `these ${sounds.length} sounds`}`, cues.length ? `Make cues for the ${plural(sounds.length, 'sound')} in this folder that no cue uses.` : `Make cues from the ${plural(sounds.length, 'sound')} in this folder.`, true, cues.length ? {} : { sounds: sounds.length }); };
   const textAsk = () => {
     // the one text file that is plainly the thing to read: the only one, or the only one that calls itself a script, a cue sheet or a running order
     const named = texts.filter((e) => /script|cue|running|order/i.test(e.path));
     const one = texts.length === 1 ? texts[0] : named.length === 1 ? named[0] : null;
-    if (one && one.path !== script) ask(`Make cues from ${one.path}`, `Read ${one.path} and make cues from it.`);
-    else if (script && !cues.length) ask(`Cue every mark in ${script}`, `Read the script (${script}) and put a cue at every mark.`);
+    // (the built-in helper does these too: a mark is "@cue 12 Thunder", core/rig/script.ts; scriptPlan above)
+    // (a file with "@cue" marks the helper reads; any other file of words needs a model to read it)
+    const marked = (p: string) => { const r = scriptFile.read(showDir, p); return r.ok && r.marks.length > 0; };
+    if (one && one.path !== script) { if (showDir && marked(one.path)) ask(`Make cues from ${one.path}`, `Make cues from ${one.path}.`, true); else ask(`Make cues from ${one.path}`, `Read ${one.path} and make cues from it.`); }
+    else if (script) {
+      const sc = scriptFile.read(showDir, script);
+      const missing = sc.ok ? scriptFile.compare(doc, sc.marks).missing.length : 0;
+      if (missing) ask(missing === sc.marks.length ? `Cue every mark in ${script}` : `Cue the ${plural(missing, 'mark')} in ${script} with no cue`, `Make cues from ${script}.`, true);
+    }
   };
 
   if (wasImported) {
@@ -271,4 +332,4 @@ function first({ doc, showDir = null, folder = null, rig = null, imported = null
   return { state, line, asks: offered, next, setup: null, helper: false };
 }
 
-export { first, folderPlan, folderOps, nextNumber, said, setupRows, numbersUntidy, HOSTED_OPEN };
+export { first, folderPlan, folderOps, scriptPlan, soundName, nextNumber, said, setupRows, numbersUntidy, HOSTED_OPEN };

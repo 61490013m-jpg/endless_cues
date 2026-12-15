@@ -96,7 +96,10 @@ export interface TranscriptLine {
 /** The Endless Cues account, as the app knows it. */
 export interface Account { email?: string; step?: string; code?: string; error?: string; usage?: CloudUsage | null }
 /** What the host gives a turn, beside the question. */
-export interface AskOptions { document: ShowDocument; engine?: EngineView | null; rig?: RigService | null; ui?: PointerService | null; canApply?: () => boolean }
+export interface AskOptions { document: ShowDocument; engine?: EngineView | null; rig?: RigService | null; ui?: PointerService | null; canApply?: () => boolean;
+  /** this one turn answered by the built-in helper, whoever is chosen (an ask it can do, offered outside the panel: the
+   *  empty cue list's "Make cues from these sounds"); a model's conversation is left as it was */
+  helper?: boolean }
 /** What the host gives status(), for the first screen. */
 export interface StatusContext { document: ShowDocument; engine?: EngineView | null; rig?: RigService | null; imported?: FirstOptions['imported'] }
 /** What the window is told of the assistant (status()). */
@@ -146,6 +149,8 @@ function sdkProvider(name: string, clientOptions?: ClientOptions): Provider {
       });
     },
     explain(err) {
+      // (no key anywhere: the SDK says so in its own terms before any request is made)
+      if (/resolve authentication method|apiKey|api[_ ]key/i.test(err.message) && !(Anthropic && err instanceof Anthropic.APIError)) return 'Anthropic needs a key. Paste it in Settings ▸ Assistant (Anthropic API key), or set ANTHROPIC_API_KEY.';
       if (!Anthropic) return err.message;
       if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
         return 'Those Anthropic credentials were not accepted. Check ANTHROPIC_API_KEY (or run `ant auth login`).';
@@ -400,7 +405,7 @@ function missingFor(config: AssistantConfig = {}, env: NodeJS.ProcessEnv = proce
 
 function createAssistant({ config = {}, log = () => {}, changed = () => {}, provider = null }: { config?: AssistantConfig; log?: (line: string) => void; changed?: () => void; provider?: Provider | null } = {}) {
   let cfg = { ...config };
-  let active = provider || providerFor(cfg);
+  let current = provider || providerFor(cfg);      // who answers (null: nobody can yet)
   let messages: Message[] = [];            // what the model is sent: append-only, a message once sent is never changed (history.ts)
   let told: history.Sent | null = null;              // what `messages` has told the model of the show so far (history.note's state)
   let transcript: TranscriptLine[] = [];          // what the person sees: { role, text, proposal?, error? }
@@ -443,7 +448,8 @@ function createAssistant({ config = {}, log = () => {}, changed = () => {}, prov
   async function ask(text: string, { document, engine = null, ...opts }: AskOptions) {
     text = String(text || '').trim();
     if (!text) return { error: 'nothing asked' };
-    if (!active) return { error: 'The assistant is off. Turn it on in Settings ▸ Assistant.' };
+    const active = opts.helper ? demoProvider() : current;
+    if (!active) return { error: cfg.provider && cfg.provider !== 'off' && missingFor(cfg) ? `${missingFor(cfg).replace(/\.$/, '')}: Settings ▸ Assistant.` : 'The assistant is off. Turn it on in Settings ▸ Assistant.' };
     if (busy) return { error: 'The assistant is still working on the last request.' };
     busy = true;
     transcript.push({ role: 'user', text });
@@ -519,18 +525,25 @@ function createAssistant({ config = {}, log = () => {}, changed = () => {}, prov
       const err = e as ProviderError;
       messages.length = mark;       // a failed turn leaves no half-finished exchange behind (only the end goes: nothing earlier changes)
       told = wasTold;               // and what it told the model of the show went with it
-      const why = active!.explain ? active!.explain(err) : err.message;
-      log(`failed: ${err.stack || err}`);
+      const why = active.explain ? active.explain(err) : err.message;
+      // a turn the provider would not answer (no key, no network, rate-limited) is said in the panel, and is not the app
+      // going wrong; anything not understood is logged as a failure (and the status bar offers to report it)
+      if (!why.endsWith(err.message)) log(`not answered: ${why}`);
+      else log(`failed: ${err.stack || err}`);
       // (what this turn staged goes; a change that was waiting before the turn, and that it replaced, is waiting again)
       if (document.proposal && proposal) document.withdraw(proposal);
       transcript.push({ role: 'assistant', text: why, error: true, steps: activity.slice() });
       return { error: why };
-    } finally { busy = false; changed(); }
+    } finally {
+      // (the helper's turn is shown, and never becomes part of what a model is sent)
+      if (opts.helper) { messages.length = mark; told = wasTold; }
+      busy = false; changed();
+    }
   }
 
   return {
     ask,
-    reset() { messages = []; told = null; transcript = []; if (active && active.reset) active.reset(); changed(); },
+    reset() { messages = []; told = null; transcript = []; if (current && current.reset) current.reset(); changed(); },
     /** A tool call made through the bridge (an agent outside this loop): shown as a step if it is this turn's. */
     noteStep(text: string) { if (busy) { activity.push(text); changed(); } },
     /** A place an agent outside this loop pointed at (show_in_app through the bridge): its reply gets a "Show me" for it. */
@@ -540,9 +553,10 @@ function createAssistant({ config = {}, log = () => {}, changed = () => {}, prov
     get busy() { return busy; },
     /** What the app knows of the Endless Cues account (main.ts tells it): signed in as, a sign-in under way, this month. null forgets it. */
     setAccount(patch: Account | null) { account = patch === null ? null : { ...(account || {}), ...patch }; changed(); },
-    configure(next: AssistantConfig) { cfg = { ...cfg, ...next }; active = providerFor(cfg); messages = []; told = null; changed(); return cfg; },
+    configure(next: AssistantConfig) { cfg = { ...cfg, ...next }; current = providerFor(cfg); messages = []; told = null; changed(); return cfg; },
     /** `ctx` ({ document, engine, rig, imported }), when the host gives it, adds `first`: what the drawer shows before the first message (starters.ts). */
     status(ctx: StatusContext | null = null) {
+      const active = current;
       const provider = active ? active.name : 'off';
       const out: AssistantStatus = { available: !!active, provider, label: active && active.label ? active.label : (CLI[provider] || COMPATIBLE[provider] || {}).label || '', model: active && COMPATIBLE[active.name] ? cfg.model : '', busy, activity: busy ? activity.slice(-6) : [], autoApply: !!cfg.autoApply, transcript: transcript.slice(-60), signedIn: !!cfg.token,
         // `chosen` is what was asked for, `provider` what is answering: when they differ, `missing` says why in one line

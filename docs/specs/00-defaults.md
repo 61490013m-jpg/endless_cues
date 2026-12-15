@@ -42,7 +42,7 @@ These are the cue list's own, because a show needs them:
 | One cue to the next without a hole | A group's or a cue's "Fade & stop others", a Fade cue, a playlist group's Crossfade. |
 
 The strip stays quiet until a tool is wanted: one row under the waveform, the extras behind More, and on a sound
-with no tempo nothing of bars at all, only "Find the tempo". Loops and moves are running the show and work in Show
+with no tempo nothing of bars at all, only "Find the tempo" (unless a click in its group lends it its bars, and says so). Loops and moves are running the show and work in Show
 mode; keeping a marker and finding or correcting a tempo are edits and wait for Edit mode.
 
 ## Every behaviour, and its default
@@ -62,7 +62,8 @@ mode; keeping a marker and finding or correcting a tempo are edits and wait for 
 | Finding loops in a sound | Never by itself | Find loops: Time & Loops ▸ Loop regions | |
 | Quantise on a group | Off (`onBeat` 'now') | The group, under More | |
 | A skip or crossfade from the Playing strip waiting for the bar | Off ("on the bar" unticked; kept by the window, not the show) | The Playing strip, under More | |
-| A new long sound put on the Music bus by its length | **Off** (`settings.editing.longSoundsToMusic`) | Settings ▸ Show ▸ Long sounds go on the Music bus; show | A sound added with no bus chosen goes on the bus every Audio cue starts on (Effects, or the show's Audio template). |
+| A new long sound put on the Music bus by its length | **Off** (`settings.editing.longSoundsToMusic`) | Settings ▸ Show ▸ Long sounds go on the Music bus; show | A sound added with no bus chosen goes on the bus every Audio cue starts on: the show's Audio template, which in a new show names its Music bus (Settings ▸ Show ▸ Cue templates, where it can be cleared); a show saved before has none, and its new sounds start on Effects. Nothing is listened to. |
+| An imported Mic cue armed | **Off**: disarmed, on no input, until a person chooses its input and arms it | The cue's Mic tab | On this computer's default input a GO could open the nearest microphone into the house. The Rig says "no input chosen" for it. |
 | Auto-load (a cue loads the one after it) | Off | The cue, under More | |
 | The safety limiter (a ceiling at −0.3 dBFS on each output pair) | **On** (`settings.audio.limiter`) | Settings ▸ Audio; show | It does nothing to sound that would not clip; left for the owner to decide. |
 | Level limits (−60 … +12 dB) | On | Settings ▸ Audio; show | A range. |
@@ -88,6 +89,7 @@ setting asks for it, or a cue that sends is fired.
 | A show from another computer (not made, saved or turned on here) | **Network features off**: no module, no port, no connection, nothing sent, no device asked, no clock, OSC, MIDI or timecode trigger, no sound on another computer's share opened | The title bar's line ▸ Turn on (remembered for that show on this computer, in config.json `shows`) | |
 | The OSC input port (53000) for cue triggers and show commands | Shut. Opens by itself only when the show has an OSC trigger on a cue, an OSC show command, or the OSC control module on | Settings ▸ Integrations ▸ Network ▸ "listen" holds it open to watch what arrives; show | |
 | The web remote (HTTP on 8137) | Off | Settings ▸ Integrations ▸ Modules; show | |
+| The web remote, once on: what a remote may do | GO and Panic (and the list, the playhead, pause and resume) only. Its faders and Load to Time: **off** (`modules.web-remote.levels`) | Settings ▸ Integrations ▸ Modules ▸ Web remote ▸ Levels and Load to Time too; show | A stage manager's tablet gets GO and the list; anything more is asked for. A show saved before this switch existed keeps its faders, as it had them. Its key is this computer's (config.json), never the show's. |
 | Show feedback (OSC out as cues run) | Off | Settings ▸ Integrations ▸ Modules; show | |
 | Lighting desk (OSC to an Eos or grandMA, a ping, a reply port) | Off | Settings ▸ Integrations ▸ Modules; show | |
 | Main and backup | Off | Settings ▸ Integrations ▸ Modules; show | |
@@ -124,7 +126,7 @@ setting asks for it, or a cue that sends is fired.
 | Telemetry, crash reports | **None exist** | — | |
 | Timed backups (a copy of the show beside it, while it is changing) | Every 5 minutes, 30 kept (`settings.backup`) | Settings ▸ General; show | A file on this disk, sent nowhere. |
 | The playback log (`logs/playback.csv` in the show folder) | Written as cues run | None | A file on this disk. |
-| The show log (`logs/<date time>.log` and `.csv` in the show folder; an untitled show's in this computer's `logs/`) | Written as the show runs: every GO and what started it, each cue starting, stopping and fading, the GOs ignored, problems, mode changes, saves. One file a sitting, a new one after 2 MB, the newest 20 sittings kept. Written a moment later in the background, never while a GO waits; nothing that looks like a key or a password | View ▸ Show Log reads it | A file on this disk, sent nowhere. |
+| The show log (`logs/<date time>.log` and `.csv` in the show folder; an untitled show's in this computer's `logs/`) | Written as the show runs: every GO and what started it (a GO or a start from OSC with the sender's `host:port`), each cue starting, stopping and fading, each Network and Device cue's message and where it went (a fade's first; an Audition's too), a message the system said did not arrive, the GOs ignored, problems, mode changes, saves. One file a sitting, a new one after 2 MB, the newest 20 sittings kept. Written a moment later in the background, never while a GO waits; nothing that looks like a key or a password | View ▸ Show Log reads it | A file on this disk, sent nowhere. |
 | Check the show (Tools ▸ Check the Show, ⇧⌘F; the footer's Check; the Rig page) | Only when asked. It plays nothing and asks no device anything the Rig page does not already ask | — | |
 | Run from here (right-click ▸ Run from Here…, Tools ▸ Run from the Selected Cue…) | Only when asked, in Edit mode, after a preview of what it will start; Show mode refuses it | — | |
 | Keeping the display awake | On while the app is open | None | |

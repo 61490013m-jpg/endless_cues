@@ -34,6 +34,16 @@ test('MIDI Show Control: LOAD, and a timed GO with its time before the cue numbe
   assert.throws(() => midi.parseText('msc go 1 time 00:00:05:00'), /only a timed go/);
 });
 
+test('MIDI Show Control: a cue path after its list, both ways', () => {
+  const b = midi.encode(midi.parseText('msc go 12 list 2 path 3 dev 4 sound'));
+  assert.deepEqual(b, [0xf0, 0x7f, 0x04, 0x02, 0x10, 0x01, 0x31, 0x32, 0x00, 0x32, 0x00, 0x33, 0xf7]);
+  const back = midi.decode(b)!;
+  assert.deepEqual([back.cue, back.list, back.path], ['12', '2', '3']);
+  assert.equal(midi.toText(back), 'msc go 12 list 2 path 3 dev 4 sound');
+  assert.throws(() => midi.parseText('msc go 12 path 3'), /path needs a list/);
+  assert.equal(midi.decode(midi.encode(midi.parseText('msc go 12 list 2')))!.path, undefined);
+});
+
 test('a MIDI cue fades a controller: every whole value on the way, once, landing on the last', () => {
   const sent: (string | undefined)[] = [];
   const { doc } = build([{ op: 'cue.add', cue: { type: 'midi', number: '1', midi: 'cc 7 100 ch 2', fadeTo: 90, duration: 2 } }]);

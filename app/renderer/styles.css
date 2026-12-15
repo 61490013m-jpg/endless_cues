@@ -56,7 +56,8 @@
   --wash-filter: saturate(1.05) brightness(0.55) contrast(1.15);
   --slab-image: url('images/table-pewter.webp');
   --slab-mix: 88%;
-  --sheet-mix: 84%;    /* how solid the cue list is over the wash */
+  --text-mix: 94%;     /* how solid a slab is where text is read: the inspector, the side panel, a drawer, the playing strip */
+  --sheet-mix: 90%;    /* how solid the cue list is over the wash */
 
   --go-wash: color-mix(in srgb, var(--go) 16%, var(--bg-1));
   --standby-wash: color-mix(in srgb, var(--standby) 11%, var(--bg-1));
@@ -99,13 +100,13 @@
   --text-0: #e2e8da; --text-1: #a8b8a2; --text-2: #71806c; --text-3: #4b5747;
   --accent: #7fb3a4; --go: #96c7a0; --standby: #d9b877; --danger: #d9705f; --on-accent: #06140f; --on-go: #06140a;
   --wash: 0.30; --wash-image: url('images/algae.webp'); --wash-position: 30% 18%; --wash-filter: saturate(0.7) brightness(0.5);
-  --slab-image: none; --slab-mix: 82%; --sheet-mix: 80%;
+  --slab-image: none; --slab-mix: 82%; --text-mix: 90%; --sheet-mix: 86%;
 }
 :root[data-theme="graphite"] {
   --bg-0: #0c0d0f; --bg-1: #131518; --bg-2: #1a1d21; --bg-3: #23272d; --bg-4: #2e333b; --line: #24282e; --line-soft: #1b1e23;
   --text-0: #eef0f3; --text-1: #a8aeb8; --text-2: #6c737f; --text-3: #4a505a;
   --accent: #5b9dff; --go: #35d07f; --standby: #f4c64e; --danger: #ff5f56; --on-accent: #07111f; --on-go: #05170d;
-  --wash: 0; --wash-image: none; --slab-image: none; --slab-mix: 100%; --sheet-mix: 100%;
+  --wash: 0; --wash-image: none; --slab-image: none; --slab-mix: 100%; --text-mix: 100%; --sheet-mix: 100%;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif; --display: var(--font);
 }
 
@@ -185,6 +186,8 @@ input.bad { border-color: var(--danger); }
 .titlebar, .masthead, .toolbar, .inspector, .side, .drawer-pane, .playing, .footer, .list thead th {
   background: linear-gradient(color-mix(in srgb, var(--bg-1) var(--slab-mix), transparent), color-mix(in srgb, var(--bg-1) var(--slab-mix), transparent)), var(--slab-image) center / 900px auto;
 }
+/* where text is read, the grain and the wash are quieter: the same picture, less of it */
+.inspector, .side, .drawer-pane, .playing { --slab-mix: var(--text-mix); }
 
 /* ── the frame ────────────────────────────────────────────────────────── */
 .app { height: 100%; display: grid; grid-template-rows: 40px auto 1fr 26px; }
@@ -242,8 +245,16 @@ input.bad { border-color: var(--danger); }
 .transport .clock small { font: var(--fs-xs) var(--font); color: var(--text-2); letter-spacing: .1em; text-transform: uppercase; margin-right: 8px; }
 
 /* ── the workspace ────────────────────────────────────────────────────── */
-.work { display: grid; grid-template-columns: 1fr 320px; min-height: 0; }
-.work.drawer { grid-template-columns: 1fr 320px 400px; }
+/* The list keeps a usable width whatever is open: with a drawer, the side panel (Active cues and the mixer) gives up
+   some of its width; in a window too narrow for three columns the drawer lies over the side panel instead of taking
+   the list's room (closing it brings the mixer back). The side panel's width never changes as cues start and stop:
+   the mixer does not move under a hand. */
+.work { display: grid; grid-template-columns: minmax(440px, 1fr) minmax(290px, 320px); min-height: 0; }
+.work.drawer { grid-template-columns: minmax(480px, 1fr) 290px minmax(320px, 400px); }
+@media (max-width: 1279px) {
+  .work.drawer { grid-template-columns: minmax(440px, 1fr) 340px; position: relative; }
+  .work.drawer > .drawer-pane { position: absolute; top: 0; right: 0; bottom: 0; width: 340px; z-index: 5; background-color: var(--bg-1); }
+}
 /* The centre column is a stack: the list (or cart) takes what is left, and never less than its header and four rows;
    when the window is short the inspector gives way first, then scrolls inside itself. */
 .centre { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; --list-min: calc(24px + 4 * var(--row)); }
@@ -310,7 +321,11 @@ input.bad { border-color: var(--danger); }
 .c-name .caret { display: inline-block; width: 16px; color: var(--text-2); font-size: 9px; text-align: center; }
 .c-name .tag { margin-left: 8px; font-size: var(--fs-xs); color: var(--text-2); border: 1px solid var(--line); padding: 0 5px; border-radius: var(--radius-xs); }
 .c-name .auto { color: var(--text-2); }
-.swatch { position: absolute; left: 0; top: 4px; bottom: 4px; width: 3px; border-radius: 0 2px 2px 0; }
+/* a cue's label colour: a band down the row's left edge (clear of the standby rule there) that fades out across
+   the status column; the name, the numbers and the status marks keep their own colours */
+.swatch { position: absolute; left: 3px; top: 0; bottom: 0; width: 34px; pointer-events: none;
+  background: linear-gradient(90deg, var(--cc) 0 5px, color-mix(in srgb, var(--cc) 30%, transparent) 5px, transparent 100%); }
+.c-status .st { position: relative; }
 .st { display: inline-flex; width: 100%; justify-content: center; align-items: center; gap: 2px; }
 .st .play { color: var(--go); font-size: var(--fs-xs); }
 .st .pause { color: var(--standby); font-size: 9px; }
@@ -322,6 +337,7 @@ input.bad { border-color: var(--danger); }
 .list .inline { height: 22px; margin: 0 -6px; }
 .empty { position: absolute; inset: 40px 0 0; display: grid; place-items: center; color: var(--text-2); text-align: center; pointer-events: none; }
 .empty b { color: var(--text-1); display: block; font-size: var(--fs-l); margin-bottom: 6px; font-weight: 600; }
+.empty button { display: block; margin: 14px auto 0; pointer-events: auto; }
 .list.dropping { box-shadow: inset 0 0 0 2px var(--accent); }
 
 /* the playing strip: a waveform with its markers and loop lane */
@@ -330,6 +346,17 @@ input.bad { border-color: var(--danger); }
 .playing .head .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .playing .head .t { font: 500 var(--fs-m) var(--mono); color: var(--text-1); }
 .playing .head .t.bb { color: var(--text-2); min-width: 3.2em; text-align: right; }
+/* Show mode: the playing track's place, its time left and its bar, read from a step back (as the standby is) */
+.playing.show .head .t { font-size: var(--fs-xl); font-weight: 600; color: var(--text-0); letter-spacing: -.02em; }
+.playing.show .head .t .dim { font-size: var(--fs-l); font-weight: 500; }
+.playing.show .head .t.bb { color: var(--text-0); }
+.playing.show .head .t.left { color: var(--text-1); }
+.playing.show .head .name { font-size: var(--fs-l); }
+.playing.show.large .head .t { font-size: 34px; }
+.playing.show.large .head .t .dim { font-size: var(--fs-h); }
+.playing.show.large .head .name { font-size: var(--fs-h); }
+.playing.large:not(.show) .head .t { font-size: var(--fs-l); }
+.show-mode .side .act .top .t { font: 600 var(--fs-l) var(--mono); color: var(--text-0); }
 .playing .ptools { display: flex; align-items: center; gap: 5px; margin-top: 6px; flex-wrap: wrap; min-height: 22px; }
 .playing .ptools .lbl, .tempofix .lbl { font-size: var(--fs-xs); letter-spacing: .1em; text-transform: uppercase; color: var(--text-2); }
 .playing .ptools .sep, .tempofix .sep { width: 1px; height: 16px; background: var(--line); margin: 0 4px; }
@@ -393,6 +420,7 @@ input.bad { border-color: var(--danger); }
 /* (the system's colour wheel is opened by the label; the input itself is not drawn) */
 .swatches .any input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; padding: 0; border: 0; cursor: pointer; }
 .problem { grid-column: 1 / -1; background: var(--danger-wash); border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line)); color: var(--text-0); border-radius: var(--radius-s); padding: 6px 10px; font-size: var(--fs-m); }
+.problem.gone { visibility: hidden; }
 .problem.warning { background: var(--standby-wash); border-color: color-mix(in srgb, var(--standby) 35%, var(--line)); }
 
 /* ── the sidebar ──────────────────────────────────────────────────────── */
@@ -544,6 +572,8 @@ input.bad { border-color: var(--danger); }
 .msg { max-width: 92%; padding: 8px 11px; border-radius: 12px; line-height: 1.45; white-space: pre-wrap; user-select: text; font-size: var(--fs-m); }
 .msg.user { align-self: flex-end; background: var(--accent-wash); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); border-bottom-right-radius: 4px; }
 .msg.assistant { align-self: flex-start; background: var(--bg-2); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.msg .ask-examples { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin: 2px 0; white-space: normal; }
+.msg .ask-example { padding: 1px 8px; text-align: left; white-space: normal; }
 .msg.error { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); color: var(--text-1); }
 .thinking { align-self: flex-start; color: var(--text-2); font-size: var(--fs-m); display: flex; gap: 6px; align-items: center; }
 .thinking i { width: 5px; height: 5px; border-radius: 50%; background: var(--text-2); animation: blink 1.2s infinite; }
@@ -565,6 +595,7 @@ input.bad { border-color: var(--danger); }
 .change .sign { font: 700 var(--fs-m) var(--mono); }
 .change.added .sign { color: var(--go); } .change.removed .sign { color: var(--danger); } .change.changed .sign, .change.setting .sign { color: var(--standby); } .change.moved .sign { color: var(--accent); }
 .change .what { min-width: 0; }
+.change.setting { grid-template-columns: 16px 1fr; gap: 6px; padding: 6px 12px; border-top: 0; align-items: start; }      /* (not a Settings row, whose .setting is a grid of its own) */
 .change .f { color: var(--text-1); font-size: var(--fs-m); margin-top: 2px; }
 .change .f del { color: var(--text-2); text-decoration-color: color-mix(in srgb, var(--danger) 70%, transparent); }
 .change .f ins { color: var(--text-0); text-decoration: none; }
@@ -688,6 +719,12 @@ button.chip.warn:hover { background: var(--standby-wash); }
 .wave .pin { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--accent); pointer-events: none; }
 .wave .sweep { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 22%, transparent); border-left: 1px solid var(--accent); border-right: 1px solid var(--accent); pointer-events: none; }
 .wave .pin span { position: absolute; bottom: 2px; left: 4px; font: var(--fs-xs) var(--mono); color: var(--accent); background: color-mix(in srgb, var(--bg-0) 80%, transparent); padding: 0 3px; border-radius: var(--radius-xs); white-space: nowrap; }
+.wave .pin-at { position: absolute; top: 4px; z-index: 2; transform: translateX(6px); }
+.wave .pin-at.flip { transform: translateX(calc(-100% - 6px)); }
+.pin-tools { display: inline-flex; gap: 4px; padding: 3px; border-radius: var(--radius-s); background: color-mix(in srgb, var(--bg-1) 92%, transparent); box-shadow: 0 1px 6px rgba(0,0,0,.5), 0 0 0 1px var(--accent); }
+.pin-tools .btn.small { height: 26px; font-size: var(--fs-base); padding: 0 10px; }
+.pin-tools .btn.small.icon { padding: 0 7px; }
+.playing .ptools .pin-hint { font-size: var(--fs-s); }
 .wave .pin::before { content: ""; position: absolute; top: -1px; left: -6px; border: 5px solid transparent; border-top-color: var(--accent); }
 
 /* the mixer's knobs: one per bus, side by side */
@@ -707,6 +744,13 @@ button.chip.warn:hover { background: var(--standby-wash); }
 .kdial .kneedle { stroke: var(--text-0); stroke-width: 2; stroke-linecap: round; }
 .knob.pending .kring { stroke: var(--standby); }
 .knob .kval-text { font: var(--fs-s) var(--mono); color: var(--text-1); }
+/* Show mode: the mixer is locked. Its levels and meters are drawn as they are; nothing in it takes a hand */
+.knob.locked .kdial { cursor: default; }
+.knob.locked .kneedle { stroke: var(--text-2); }
+.knob.locked .kval { stroke: var(--text-2); }
+.fader.locked input[type=range] { cursor: default; }
+.fader.locked input[type=range]::-webkit-slider-thumb { background: var(--text-2); width: 6px; }
+.mixer-locked .lock-word { font-size: 11px; color: var(--text-2); text-transform: uppercase; letter-spacing: .06em; margin-right: 4px; }
 
 /* Settings ▸ Network */
 .patch { border-top: 1px solid var(--line); padding: 10px 0 8px; }
@@ -717,10 +761,23 @@ button.chip.warn:hover { background: var(--standby-wash); }
 .patch .pnote { color: var(--text-2); font-size: var(--fs-s); margin-top: 6px; }
 .monitor { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); padding: 10px 12px; }
 .mon-list { height: 190px; overflow: auto; background: var(--bg-0); border: 1px solid var(--line); border-radius: var(--radius-s); font: var(--fs-s) var(--mono); user-select: text; }
-.mon { display: grid; grid-template-columns: 78px 14px 120px 1fr auto; gap: 6px; padding: 2px 8px; white-space: nowrap; }
+.mon { display: grid; grid-template-columns: 78px 14px 120px minmax(40%, 1fr) auto; gap: 6px; padding: 2px 8px; white-space: nowrap; }
+.mon .y { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mon .y.note, .mon .ty { color: var(--text-2); }
+.mon .ty { font-size: 0.9em; }
+.mon.beat .m, .mon.beat .w { color: var(--text-2); }
+.mon-wrap { position: relative; }
+.mon-new { position: absolute; right: 14px; bottom: 8px; }
 .mon .t, .mon .w { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
 .mon.unused .m, .mon.unused .w { color: var(--text-2); }
 .mon .m { white-space: normal; overflow-wrap: anywhere; color: var(--text-0); }
+/* a narrow monitor (a drawer beside other panels): the message takes a line of its own, the whole width, so a long
+   address wraps once or twice rather than into a column of a few letters */
+.mon-list { container: monlist / inline-size; }
+@container monlist (max-width: 560px) {
+  .mon { grid-template-columns: 78px 14px minmax(0, 1fr) auto; row-gap: 0; }
+  .mon .m { order: 1; grid-column: 1 / -1; padding-left: 20px; }
+}
 .mon.in .d { color: var(--accent); } .mon.out .d { color: var(--text-1); }
 .mon.bad .m, .mon.bad .y { color: var(--danger); }
 /* the show log (LogView.js): colour only for what carries it, a GO, a problem, a GO ignored */
@@ -760,7 +817,8 @@ button.chip.warn:hover { background: var(--standby-wash); }
 .list tr.rel-target, .list tr.rel-source { background: color-mix(in srgb, var(--bg-3) 55%, transparent); }
 .st .rel { color: var(--text-1); font-size: var(--fs-xs); }
 .st .flag.hollow { opacity: .75; }
-.swatch.played { width: 5px; }
+/* (its colour once played: the band is wider, so the change shows) */
+.swatch.played { background: linear-gradient(90deg, var(--cc) 0 9px, color-mix(in srgb, var(--cc) 30%, transparent) 9px, transparent 100%); }
 .toolbar .tool[draggable="true"] { -webkit-user-drag: element; }
 .standby .notes.editable { cursor: text; border-radius: var(--radius-s); }
 .standby .notes.editable:hover { background: var(--bg-2); box-shadow: 0 0 0 4px var(--bg-2); }
@@ -1313,7 +1371,7 @@ button.chip.warn:hover { background: var(--standby-wash); }
 
 .settings-update { margin: 4px 0 10px; }
 .settings-update .update-line { display: inline-flex; gap: 8px; align-items: center; }
-/* an audio cue's waveform at the head of its Audio tab: the whole width */
+/* an audio cue's waveform on its Audio tab, under its level and where it goes: the whole width */
 .form > .audio-wave { grid-column: 1 / -1; display: block; }
 
 /* A proposal in the cue list (CueList.ts): a bar above it, a line under each cue it changes, a row for each cue it adds,
@@ -1348,3 +1406,26 @@ button.chip.warn:hover { background: var(--standby-wash); }
 .change:has(> .acts) { grid-template-columns: 16px 1fr auto; }
 .change > .acts { display: inline-flex; gap: 4px; align-items: start; }
 @media (prefers-reduced-motion: reduce) { .list tbody tr.pfocus { animation: none; outline: 1px solid var(--standby); } }
+.toolstrip.leave-ask { box-shadow: inset 3px 0 0 var(--standby); }
+.knob.locked .kdial { opacity: .55; }
+/* a sound's own tab: where it goes, in one line, before its waveform */
+.plays-to .with-unit { min-width: 0; }
+.plays-to .plays-to-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-1); font-size: var(--fs-m); }
+.plays-to .plays-to-text.bad { color: var(--danger); }
+/* a selected point on a sound's line: its time and value, typed (WaveEdit.ts) */
+.wavedit .point-fields { display: inline-flex; align-items: center; gap: 6px; }
+.wavedit .point-fields label { color: var(--text-2); font-size: var(--fs-s); }
+.wavedit .point-fields input { height: var(--h-s); padding: 0 6px; }
+/* a command's parameter in the Rig: its name, then its box */
+.rig-cmd .cp .pb { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.rig-cmd .cp .pl { color: var(--text-2); font-size: var(--fs-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 90px; }
+/* a MIDI cue's message as a form (Inspector.ts MidiForm): small labelled boxes in a row, and the bytes it sends */
+.midi-form .mf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
+.midi-form .mf { display: inline-flex; align-items: center; gap: 6px; }
+.midi-form .mf > span { color: var(--text-2); font-size: var(--fs-s); white-space: nowrap; }
+.midi-form .mf select { width: auto; }
+.midi-form .mf-sends { grid-column: 2; font-size: var(--fs-s); color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.midi-form .mf-sends .bad { color: var(--danger); }
+/* the monitor in a narrow drawer: its head wraps rather than pushing Clear out of sight */
+.monitor > .row-flex:first-child { flex-wrap: wrap; row-gap: 6px; }
+.midi-form .mf-row > select { width: auto; min-width: 170px; }

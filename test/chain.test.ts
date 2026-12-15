@@ -4,6 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert';
 import * as Chain from '../core/audio/chain';
 import { coerce, fieldOf } from '../core/show/cue-types';
+import { applyOps } from '../core/show/ops';
+import { build } from './helpers';
 
 const SR = 48000;
 const sine = (hz: number, db: number, secs: number, harmonics = 1) => { const a = Math.pow(10, db / 20), s = new Float32Array(Math.round(SR * secs)); for (let i = 0; i < s.length; i++) for (let h = 1; h <= harmonics; h++) s[i] += a / h * Math.sin(2 * Math.PI * hz * h * i / SR); return s; };
@@ -43,6 +45,19 @@ test('the eq has four bands, each a plain dB number at its usual place and { db,
   // what is built for three bands at their usual places
   const three = Chain.plan(null, { low: -6, mid: 2, high: 1 }).stages;
   assert.deepStrictEqual(three, [{ tool: 'eq', bands: [{ key: 'low', type: 'lowshelf', db: -6, hz: 250, q: 0 }, { key: 'mid', type: 'peaking', db: 2, hz: 1000, q: 0.8 }, { key: 'high', type: 'highshelf', db: 1, hz: 4000, q: 0 }] }]);
+});
+
+const findCue = (doc: ReturnType<typeof build>['doc'], id: string) => doc.lists[0].cues.find((c) => c.id === id);
+test('an eq switched off on its card is kept in eqOff, and nothing plays it; switched on, it comes back', () => {
+  const b = build([{ op: 'cue.add', ref: 'a', cue: { type: 'audio', file: 'a.wav', eq: { mid: -6 } } }]);
+  const off = applyOps(b.doc, [{ op: 'cue.set', id: b.id('a'), props: { eq: null, eqOff: { mid: -6 } } }]).doc;
+  const c = findCue(off, b.id('a'))!;
+  assert.strictEqual(c.eq, undefined);
+  assert.deepStrictEqual(c.eqOff, { mid: -6 });
+  assert.deepStrictEqual(Chain.plan(c.chain, c.eq).stages, [], 'off: no eq in the path');
+  const on = findCue(applyOps(off, [{ op: 'cue.set', id: b.id('a'), props: { eq: c.eqOff, eqOff: null } }]).doc, b.id('a'))!;
+  assert.deepStrictEqual([on.eq, on.eqOff], [{ mid: -6 }, undefined]);
+  for (const type of ['audio', 'mic', 'video']) assert.ok(fieldOf(type, 'eqOff'), type);
 });
 
 test('a plan is the tools that are on, in the one order they run, and a sound with none is no stages at all', () => {

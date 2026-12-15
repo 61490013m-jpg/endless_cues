@@ -75,11 +75,11 @@ test('Lighting desk: a packet that is not OSC on its listening port is dropped, 
   assert.deepEqual(thrown, []);
 });
 
-test('Web remote: with no key of its own, the host’s key for the show is used, not one made from the show’s id', async () => {
+test('Web remote: the host’s key for the show is used (this computer’s), not one made from the show’s id', async () => {
   const port = await freeTcp();
   const snapshot = () => ({ show: { title: 'T' }, rows: [], engine: { listName: 'Main', playhead: null, live: [], paused: [], disarmed: [], active: [] } });
   const m = webRemote.create({ log() {}, changed() {}, host: { cmd: () => ({ ok: true }), snapshot, showId: () => 's_1234abcd', remoteKey: () => '0123456789abcdef' } } as unknown as ModuleContext);
-  m.start({ port, key: '', control: true });
+  m.start({ port, control: true });
   await sleep(40);
   const old = require('crypto').createHash('sha256').update('remote:s_1234abcd').digest('hex').slice(0, 8);
   assert.equal((await fetch(`http://127.0.0.1:${port}/?k=${old}`)).status, 403, 'the key made from the show id alone opens nothing');

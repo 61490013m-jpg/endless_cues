@@ -50,8 +50,9 @@ import { t, tn } from '../i18n/i18n';
 /** An object read from the workspace's archive: whatever keys the file holds, each read where it is used (text(), secs(), Number()). */
 type Archived = Record<string, any>;
 /** One thing that did not come across, cue by cue ({ id: our cue's id, or null for a list, a patch or the show }). */
-export interface ImportIssue { id: string | null; cue: string; why: string }
-type Note = (q: Archived, why: string) => void;
+export interface ImportIssue { id: string | null; cue: string; why: string; info?: boolean }
+/** A line of the report about a cue. `info`: it says how something came across, and the cue is not flagged for it. */
+type Note = (q: Archived, why: string, info?: boolean) => void;
 /** A cue as it is made, before the targets that were not kept are taken off (a target here is null until then). */
 interface Made extends Omit<CueFields, 'target'> { id: string; type: CueType; target?: string | null; children?: Made[]; [field: string]: unknown }
 /** A level matrix here: one row per channel of the file, { output: dB }. */
@@ -435,7 +436,7 @@ function importQlab(buffer: Buffer, { file = '' }: { file?: string } = {}) {
   const monoLeft: string[] = [];               // mono sounds QLab sent to output 1 alone (its default for one)
   const lightNames = new Set<string>();       // the instruments and groups the Light cues name: the patch they need here
   const label = (q: Archived) => `${text(q.number) ? text(q.number) + ' ' : ''}${text(q.name) || (q.$type || 'cue').replace(/Cue$/, '')}`.trim();
-  const note: Note = (q, why) => issues.push({ id: ids.get(q.uniqueID) || null, cue: label(q), why });
+  const note: Note = (q, why, info = false) => issues.push({ id: ids.get(q.uniqueID) || null, cue: label(q), why, ...(info ? { info } : {}) });
   const each = (q: Archived, fn: (q: Archived) => void) => { fn(q); for (const k of q.cues || []) each(k, fn); };
   for (const l of top.cues || []) for (const q of l.cues || []) each(q, (c) => ids.set(c.uniqueID, show.newId()));
   const byNumber = new Map<string, string>();     // a cue's number → our id (the first with it, as QLab finds one by number)
@@ -502,8 +503,10 @@ function importQlab(buffer: Buffer, { file = '' }: { file?: string } = {}) {
     const tc = q.useTimecode ? timecodeText(q.timecode) : null;
     if (tc) cue.timecodeTrigger = tc;
     const trig = [q.useHotKey && !hk && (Number((q.hotKey || {}).QLActionKeyKeyCharacter) > 0 ? t('a hotkey this cannot hold (one with ⌘ or ctrl, or not a letter, digit or F-key)') : t('a hotkey with no key set')), q.useMIDITrigger && !mt && t('a MIDI trigger'), q.useWallClock && !clock && t('a wall-clock trigger'), q.useTimecode && !tc && t('a timecode trigger')].filter((x): x is string => !!x);
-    if (trig.length) note(q, q.useTimecode && !tc ? t('had {triggers}: not carried over (give it its time again on its Triggers tab)', { triggers: andList(trig) }) : t('had {triggers}: not carried over', { triggers: andList(trig) }));
-    if (tc) note(q, t('its timecode trigger came across as {timecode}: it fires when the show’s timecode input is on (Settings ▸ Integrations ▸ Network ▸ Timecode)', { timecode: tc }));
+    // (a hotkey switched on with no key set did nothing in QLab either: said, not flagged)
+    const emptyKey = trig.length === 1 && !!q.useHotKey && !hk && !(Number((q.hotKey || {}).QLActionKeyKeyCharacter) > 0);
+    if (trig.length) note(q, q.useTimecode && !tc ? t('had {triggers}: not carried over (give it its time again on its Triggers tab)', { triggers: andList(trig) }) : t('had {triggers}: not carried over', { triggers: andList(trig) }), emptyKey);
+    if (tc) note(q, t('its timecode trigger came across as {timecode}: it fires when the show’s timecode input is on (Settings ▸ Integrations ▸ Network ▸ Timecode)', { timecode: tc }), true);
     if (q.duckOthers) {
       // (QLab keeps the duck level as a gain: below 1 ducks, above 1 boosts)
       const d = toDb(q.duckLevel);
@@ -673,7 +676,7 @@ function importQlab(buffer: Buffer, { file = '' }: { file?: string } = {}) {
         if (tq && tq.$type !== 'AudioCue') note(q, t('targets something other than an Audio cue'));
         if (q.fireNextCueAtMomentLoopEnds) cue.startNext = true;
         if (q.stopTargetWhenDone) note(q, t('stopped its target at the end of the slice: here the sound plays on past its loop'));
-        if ((tq && (tq.slices || []).length) || q.devampType === 0) note(q, t('its target has slices: here they are loop regions, and this Devamp lets the track out of the one it is going round'));
+        if ((tq && (tq.slices || []).length) || q.devampType === 0) note(q, t('its target has slices: here they are loop regions, and this Devamp lets the track out of the one it is going round'), true);
       }
     } else if (type === 'LoadCue') {
       // (a negative time is from the end, in QLab and here)
@@ -689,7 +692,7 @@ function importQlab(buffer: Buffer, { file = '' }: { file?: string } = {}) {
         cue = common(q, { id, type: 'network', message: osc.trim() });
         if (patchIds.has(q.networkPatchID)) cue.patch = patchIds.get(q.networkPatchID);
         else if (patchIds.has(`v4:${Number(q.patch)}`)) cue.patch = patchIds.get(`v4:${Number(q.patch)}`);
-        if (q.fadeType === 1) { cue.fadeFrom = Number(q.startValue) || 0; cue.fadeTo = Number(q.endValue) || 0; cue.duration = secs(q.duration); if (!cue.message!.includes('#v#')) note(q, t('is a faded message with no #v# in it')); }
+        if (q.fadeType === 1) { cue.fadeFrom = Number(q.startValue) || 0; cue.fadeTo = Number(q.endValue) || 0; cue.duration = secs(q.duration); if (!cue.message!.includes('#v#')) note(q, t('is a faded message with no #v# in it: the value is sent as its last argument')); }
         else if (q.fadeType === 2) note(q, t('was a 2D fade: only the message is kept'));
         else if (secs(q.duration)) note(q, t('re-sent its message for {secs} s: it is sent once here', { secs: secs(q.duration) }));
       } else {
@@ -741,7 +744,10 @@ function importQlab(buffer: Buffer, { file = '' }: { file?: string } = {}) {
       note(q, t('is a Camera cue: it is one here too, on this computer’s default camera; choose its camera. Its sound, if it had any, is not carried over (add a Mic cue)'));
     } else if (type === 'MicCue') {
       cue = common(q, { id, type: 'mic', gainDb: mainLevel(q.levels), channel: (Number(q.channelOffset) || 0) + 1 });
-      note(q, t('was a Mic cue: it is one here too, on this computer’s default input; choose its input and its bus'));
+      // (QLab's input is its own patch, which is not read: on this computer's default input a GO could open whatever
+      // microphone is nearest into the house, so it waits, disarmed, for a person to choose)
+      cue.armed = false;
+      note(q, t('was a Mic cue: it is one here too, disarmed until you choose its input (its Mic tab) and arm it; check its bus'));
       if (q.levels) ownOutputs(q, cue, note);
     } else if (type === 'LightCue' && lightText(q)) {
       // a Light cue is one here too: its commands as they were written, its fade time. The patch is not in the cue.
@@ -749,7 +755,8 @@ function importQlab(buffer: Buffer, { file = '' }: { file?: string } = {}) {
       const cmds = lightCommands.parse(cue.levels);
       for (const c of cmds) for (const tg of c.targets) lightNames.add(typeof tg === 'string' ? tg : `${tg.from} - ${tg.to}`);
       if (cmds.some((c) => c.error)) note(q, t('pulled levels from another cue (“= cue …”): those lines are not read here; type the levels'));
-      note(q, t('was a Light cue: its levels came across as written. Its lights must be patched here under the same names (Settings ▸ Integrations ▸ Light)'));
+      // (said of every Light cue, and the patch they need is a line of its own: not a flag on each)
+      note(q, t('was a Light cue: its levels came across as written. Its lights must be patched here under the same names (Settings ▸ Integrations ▸ Light)'), true);
     } else if (type === 'MIDICue' && midiText(q)) {
       cue = common(q, { id, type: 'midi', midi: midiText(q) });
       // a faded value: from the one in the message to `endValue` over `duration`
@@ -823,8 +830,26 @@ function importQlab(buffer: Buffer, { file = '' }: { file?: string } = {}) {
   // a target that was not a cue we kept (or was never set) leaves the cue broken, as it should be; say which
   for (const [uid, cue] of made) if ('target' in cue && !cue.target) { delete cue.target; issues.push({ id: cue.id, cue: `${cue.number ? cue.number + ' ' : ''}${cue.name || cue.type}`, why: t('has no target') }); void uid; }
 
+  // each cue the report names as not come across whole is flagged, with its line first in its own notes: Check lists it (the Flagged cues)
+  // until someone has looked and taken the flag off, and the line is there in the inspector when they do
+  const byId = new Map<string, Made>(); for (const c of made.values()) byId.set(c.id, c);
+  const said = new Map<string, string[]>();
+  for (const i of issues) if (i.id && !i.info && byId.has(i.id)) said.set(i.id, [...(said.get(i.id) || []), i.why]);
+  for (const [id, whys] of said) {
+    const c = byId.get(id)!;
+    c.flagged = true;
+    c.notes = [...whys.map((why) => t('From QLab: {why}.', { why })), ...(c.notes ? [c.notes] : [])].join('\n');      // i18n: a line the import puts in a cue's notes: what did not come across
+  }
+
+  // a sound QLab gave no bus (it has none) goes on the bus a new show's sounds start on, as one added here would
+  const tplBus = ((doc.settings.templates || {}).audio || {}).bus;
+  if (tplBus) for (const c of made.values()) if (c.type === 'audio' && !c.bus) c.bus = tplBus;
+
   const r = show.normalise(doc);
   let cues = 0; show.walk(r.doc, () => cues++);
+  // what came across: how many cues of each type it made here
+  const madeKinds: Record<string, number> = {};
+  show.walk(r.doc, (c) => { madeKinds[c.type] = (madeKinds[c.type] || 0) + 1; });
   const missing: string[] = [];
   // (every cue with a file: a sound, a video or picture, a MIDI file)
   show.walk(r.doc, (c: Cue) => { if (typeof c.file === 'string' && c.file && !fs.existsSync(c.file) && !missing.includes(c.file)) missing.push(c.file); });
@@ -832,11 +857,14 @@ function importQlab(buffer: Buffer, { file = '' }: { file?: string } = {}) {
   const report = {
     source: file ? path.basename(file) : '', qlabVersion: version, title, endAtFileEnd,
     counts: { lists: r.doc.lists.length, cues, kinds, patches: r.doc.settings.network.patches.length },
+    made: madeKinds,
     issues: [...issues, ...r.warnings.map((w) => ({ id: null, cue: '', why: w }))],
     missing,
     summary: summarise(issues, missing, cues),
   };
   r.doc.notes = [`Imported from the QLab ${version || '5'} workspace “${report.source || title}”.`, ...report.summary].join('\n');
+  // (kept in the show too, so File ▸ Import Report… can show it again after the show is saved and opened)
+  r.doc.imported = { source: report.source, qlabVersion: version, title, counts: { lists: report.counts.lists, cues, patches: report.counts.patches }, made: madeKinds, summary: report.summary };
   return { doc: r.doc, report };
 }
 

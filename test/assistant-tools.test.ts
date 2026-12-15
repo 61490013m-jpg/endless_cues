@@ -224,16 +224,21 @@ test('a draft that no longer fits the show is dropped, said so, and never half-p
   assert.doesNotMatch(s2.run('read_show', {}).content, /NOTE/);
 });
 
-test('a proposal cannot land on a show that changed after it was made, and an empty one does not displace one that is waiting', () => {
+test('a proposal lands on a show changed since only where they do not meet, and an empty one does not displace one that is waiting', () => {
   const { d, run } = session();
   run('propose_changes', { summary: 'Quieter', ops: [{ op: 'cue.set', id: '#1', props: { gainDb: -9 } }] });
   const waiting = d.proposal!.id;
   const other: ToolContext = { document: d, draft: null };
   assert.match(execute('propose_changes', { summary: 'Nothing', ops: [{ op: 'cue.set', id: '#2', props: { name: 'Walk-in B' } }] }, other).content, /same as the show/);
   assert.equal(d.proposal!.id, waiting, 'the proposal on the screen is still there');
+  d.edit([{ op: 'cue.set', id: '#1', props: { gainDb: -3 } }]);
+  assert.throws(() => d.accept(waiting), /has changed since this was proposed/, 'the same level changed both ways: said, not guessed');
+  assert.equal(cueNumbered(d.doc, '1')!.gainDb, -3);
+  d.undo();
   d.edit([{ op: 'cue.set', id: '#2', props: { name: 'Edited since' } }]);
-  assert.throws(() => d.accept(waiting), /the show changed since this was proposed/);
-  assert.equal(cueNumbered(d.doc, '1')!.gainDb, undefined);
+  d.accept(waiting);
+  assert.equal(cueNumbered(d.doc, '1')!.gainDb, -9, 'another cue changed since: the proposal is brought onto it');
+  assert.equal(cueNumbered(d.doc, '2')!.name, 'Edited since');
 });
 
 test('simulate starts from a cue named by number or id, and says why a cue inside a group cannot start one', () => {

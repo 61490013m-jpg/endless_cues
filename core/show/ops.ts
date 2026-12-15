@@ -23,6 +23,8 @@
  *   { op: 'device.add',    device: { name, …fields } }      a piece of equipment (core/rig/devices.ts); `id` made from the name if left out;
  *                                                           with `model` and no commands, the model's are copied in
  *   { op: 'device.set',    id, props: { field: value | null } }     null clears; commands, reports and alive are set whole
+ *                                                           renamed while nothing names it and its id is the one its old name
+ *                                                           made, its id follows the new name (`ref`: names the id it has after)
  *   { op: 'device.remove', id }                             cues that named it become broken
  *   { op: 'voice.add',    voice: { name, chain?, eq?, gain? }, id? }   a voice of the mic rig's (settings.mics.voices);
  *                                                           `id` made from the name if left out; never a built-in's id
@@ -78,7 +80,7 @@ export type Op =
   | { op: 'list.cart'; id: string; rows?: number | null; columns?: number | null }
   | { op: 'show.set'; path: string; value: unknown }
   | { op: 'device.add'; device: Partial<Device> }
-  | { op: 'device.set'; id: string; props: Props }
+  | { op: 'device.set'; id: string; props: Props; ref?: string }
   | { op: 'device.remove'; id: string }
   | { op: 'voice.add'; voice: Partial<micsModel.MicVoice>; id?: string }
   | { op: 'voice.set'; id: string; props: Props }
@@ -113,7 +115,7 @@ const OP_KEYS: Record<OpName, string[]> = {
   'list.cart': ['id', 'rows', 'columns'],
   'show.set': ['path', 'value'],
   'device.add': ['device'],
-  'device.set': ['id', 'props'],
+  'device.set': ['id', 'props', 'ref'],
   'device.remove': ['id'],
   'voice.add': ['voice', 'id'],
   'voice.set': ['id', 'props'],
@@ -474,8 +476,22 @@ function applyOps(input: ShowDoc, ops: readonly Op[], { keepIds = false }: { kee
         }
         const bad = rigDevices.trouble(d);
         if (bad.length) fail(bad[0]);
+        // renamed, while its id is still the one made from its old name and nothing names it yet (no cue, patch or
+        // module): its id follows the new name, so show.json reads as the person called it. Once something names it,
+        // the id stays (changing it would change every cue that names it).
+        let id = o.id;
+        const was = rig.devices[i];
+        if (typeof o.props.name === 'string' && o.props.name !== was.name) {
+          const others = new Set([...rig.devices.filter((x) => x.id !== o.id).map((x) => x.id), ...doc.settings.network.patches.map((p) => p && p.id)]);
+          const named = (() => { const rest = clone(doc); rest.settings.rig.devices = rest.settings.rig.devices.filter((x) => x.id !== o.id); return JSON.stringify(rest).includes(JSON.stringify(o.id)); })();
+          if (rigDevices.idFrom(was.name, others) === o.id && !named) { id = rigDevices.idFrom(d.name, others); d.id = id; }
+        }
         rig.devices[i] = rigDevices.clean(d).device!;
-        if (!devices.added.includes(o.id) && !devices.changed.includes(o.id)) devices.changed.push(o.id);
+        if (id !== o.id) {
+          const k = devices.added.indexOf(o.id);
+          if (k >= 0) devices.added[k] = id; else { devices.removed.push(o.id); devices.added.push(id); }
+        } else if (!devices.added.includes(o.id) && !devices.changed.includes(o.id)) devices.changed.push(o.id);
+        if (o.ref) refs.set(String(o.ref), id);      // (the device's id after this: the window follows it)
         break;
       }
       case 'device.remove': {

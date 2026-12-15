@@ -157,6 +157,9 @@ function checkShow(doc: ShowDoc, facts: CheckFacts = {}): CheckLine[] {
     line(id, r.state === 'problem' ? 'problem' : 'look', `${r.label}: ${r.text || t('not ready')}`, { rig: true });
   }
 
+  // the script's marks that no cue has (the Rig page's row: the script is in the show folder, core/rig/script.ts)
+  for (const r of facts.rig || []) if (r.id === 'show.script' && r.state === 'look') line(null, 'look', `${r.label}: ${r.text || t('not ready')}`, { rig: true });
+
   // problems first, then what to look at; each in the order of the list
   const order = new Map<string, number>();
   let i = 0; show.walk(doc, (c) => order.set(c.id, i++));
@@ -164,11 +167,13 @@ function checkShow(doc: ShowDoc, facts: CheckFacts = {}): CheckLine[] {
   return out.sort((a, b) => (a.level === b.level ? at(a) - at(b) : a.level === 'problem' ? -1 : 1));
 }
 
-/** The one line that says it: "Nothing wrong", "2 problems · 3 to look at". */
-function summary(lines: CheckLine[]) {
+/** The one line that says it: "Nothing wrong", "2 problems · 3 to look at", "Nothing wrong · 2 flagged". `flagged`:
+ *  how many cues are flagged (an import flags each cue it could not bring across whole), which Check lists too. */
+function summary(lines: CheckLine[], flagged = 0) {
   const p = lines.filter((x) => x.level === 'problem').length, l = lines.length - p;
-  if (!lines.length) return t('Nothing wrong');
-  return [p ? tn(p, '1 problem', '{n} problems') : '', l ? t('{n} to look at', { n: l }) : ''].filter(Boolean).join(' · ');
+  const flags = flagged > 0 ? tn(flagged, '1 flagged', '{n} flagged') : '';
+  if (!lines.length) return flags ? `${t('Nothing wrong')} · ${flags}` : t('Nothing wrong');
+  return [p ? tn(p, '1 problem', '{n} problems') : '', l ? t('{n} to look at', { n: l }) : '', flags].filter(Boolean).join(' · ');
 }
 
 export { checkShow, summary, loops, firings };

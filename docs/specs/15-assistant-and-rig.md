@@ -43,7 +43,7 @@ this document says exactly how small.
 `01 Overture.wav` … and a page of notes. She chooses *Start from a folder…*, picks it, and the folder is now the
 show (a `show.json` appears beside her sounds; nothing is moved or copied). The assistant drawer is open and
 says: "11 sounds and 1 text file not in a cue yet." with one button, **Make cues from these 11
-sounds**. She has no model set up, and it works anyway: the built-in helper proposes eleven Audio cues in the
+sounds** (the empty cue list offers the same button, for someone who has closed the drawer). She has no model set up, and it works anyway: the built-in helper proposes eleven Audio cues in the
 order of the file names, named without the numbers, and says "I put them in file-name order and guessed nothing
 else." She accepts. The drawer's quiet last line now reads: "Next: tell me how each one should end
 (“fade out 3 seconds at the end of every piece”)." That one needs a model; the line says so and where to get one.
@@ -345,6 +345,7 @@ sounds has five.
 | | "Every cue can run" | always | broken cues → `problem`, "3 cues are broken: 4, 12, 31." (click selects the first) |
 | | "Every script mark has a cue" | `settings.rig.script` set | file missing → `look`; marks with no cue → `look`, "12.5 (line 88) and 31 (line 204) have no cue." |
 | Sound | "Sound goes to <device>" | any Audio, Mic or Video cue | fallen back to the default → `problem`, "Plug in <device>, or choose another in Settings ▸ Audio." |
+| Sound | "The Master is up" | any Audio, Mic or Video cue, and only while the show's Master is at −∞ | always `problem`: "the Master is at −∞: nothing is heard" |
 | | "Every bus has its outputs" | a bus sent beyond 1–2 | `problem`, as the title bar says today |
 | | "Every file is found (14)" | any cue with a file | `problem`, "2 files are missing: …" → action *Find them…* |
 | | "The microphone input is there" | any Mic cue | `problem` |
@@ -360,7 +361,9 @@ sounds has five.
 | Before the show | one per line of `settings.rig.checks` | each | unticked → `look`. Ticks are this sitting's: kept by the host, not in the show, cleared by *Start again* and when a show is opened. |
 
 **The summary**: `{ ready, total, look, problems, unknown, at, text }`, text as "All 9 are ready", or
-"6 of 9 ready · 2 to look at · 1 problem". The Rig tab in the title bar carries a `--danger` dot when
+"6 of 9 ready · 2 to look at · 1 problem". `at` is when the rows were last worked out (from the devices as they were
+then: at most a second old whenever the Rig is asked); the page says it in relative words ("checked just now"). The
+cue count leaves sections out, as the status bar does. The Rig tab in the title bar carries a `--danger` dot when
 `problems` > 0, else a `--standby` dot when `look` > 0, else nothing.
 
 ### 3.8 The script (rung 3, small)
@@ -376,6 +379,15 @@ sounds has five.
   called line quoted in each cue's notes (`On “…and the sky answered.”`, the form [03](03-show-file.md) already
   shows), and groups them by section. From a script with no marks it proposes from what the text says ("a clap
   of thunder") and says that it guessed; the check then reports nothing to compare.
+- The person names it in Settings ▸ Show ▸ Script (a file chooser in the show folder; *None* clears it). The
+  Rig's row "Every script mark has a cue" names each mark with none by its number and name and line
+  ("5.5 Storm out (line 25)"), and Check lists that row too.
+- The built-in helper does it with no model: "make cues from script.md" (or "make cues from the script") is
+  `starters.scriptPlan`: a cue at each mark with none, numbered and named as the mark, the called line in its
+  notes; an Audio cue of an unused sound whose name is the mark's (`02 gulls FINAL.wav` for "Gulls", `04 lamp hum
+  loop.wav` for "Lamp hum"), else a Memo saying no sound matched; each after the cue with the number before its
+  own; and the file named as the script. The first screen offers it (offline) while a named script has marks with
+  no cue, or when the one text file in the folder has marks.
 - Not in v1: writing marks into a script; regenerating cues when the script changes (the check says what is
   missing and the assistant can be asked to add it); PDF. A `.docx` is read as text (3.9).
 
@@ -619,7 +631,13 @@ person without a model can do). Phrasings are matched loosely; anything else get
 | "is everything ready?" / "why is X not answering?" | `rig_status` (and `ask_device` for the second) → the rows that are not ready, worst first, each with its fix. |
 | "write firmware for X" | `make_prop_files` with the kit's defaults → `propose_changes`. |
 | "hand the show over" | `hand_off` → `propose_changes`. |
+| "make cues from script.md" / "make cues from the script" | `read_file` → `propose_changes` with `starters.scriptPlan` (3.8). |
+| "every sound fades out over N s" | `propose_changes`: `cue.set` `fadeOut` N on every Audio cue. |
+| "set every sound to N dB" | `propose_changes`: `cue.set` `gainDb` N on every Audio cue. |
+| "number the cues 1, 2, 3" (or "renumber Main in ones") | `propose_changes`: one `cue.renumber` of the list's top-level cues from 1. |
 | the five it has today | unchanged |
+
+Its list of what it knows (the answer to anything else) is drawn with each phrase as a button that asks it.
 
 ### 4.7 The hand-over (rung 7, small)
 
@@ -798,7 +816,7 @@ looked at together.
   `stage-pattern`, `override … off` for one held output, the `edit` that makes a patch a device), and the page sends
   that. Five need the window and are known to it by id: `ask`, `try`, `save` (an untitled show is asked where
   first), `select` (shows the action's `cue`), `relink` (asks for a folder: `ec.app` `relink`). The row ids are
-  `show.saved`, `show.backups`, `show.cues`, `show.script`, `sound.output`, `sound.buses`, `sound.files`,
+  `show.saved`, `show.backups`, `show.cues`, `show.script`, `sound.output`, `sound.master`, `sound.buses`, `sound.files`,
   `sound.mic`, `picture.stage`, `lights.dmx`, `device.<id>`, `patch.<id>`, `equipment.input`, `equipment.midi`,
   `module.<id>`, `connections.timecode`, `held`, `check.<id>`; each row also carries `groupLabel`.
   `test/rig-seams.test.ts` fails if the check gives a row a button the page has no way to carry out.
@@ -979,12 +997,16 @@ set, with defaults, which `make_prop_files`'s schema and the Rig's *Write firmwa
 | `address` | `''` | A fixed address, if the person wants one (else the router gives it one, and the steps say to reserve it). |
 | `look` | warm white, 40%, `steady` | A light's own look. |
 
-Written, under `props/<device id>/` (the folder and the sketch share the name, as the Arduino IDE requires):
+Written, under `props/<name>/` (the folder and the sketch share the name, as the Arduino IDE requires). The name
+is the device's name made safe (`kit.propName`: "Lantern B" is `lantern_b`; lower case, letters, digits and `_`,
+starting with a letter), not its id, which keeps the model's name a device was made from; a second device whose name
+makes the same gets `_2`, in the show's order. It is also the name the prop answers `/ec/hello` with, and Look for
+props knows a prop by it (then by the device's id, then by its name as typed, for firmware written before):
 
 | File | Is |
 |---|---|
-| `<id>.ino`, `ec_osc.h` | The sketch, unchanged from the kit. |
-| `config.h` | The settings above, the prop's `name` (the device's id), the port, the protocol version. |
+| `<name>.ino`, `ec_osc.h` | The sketch, unchanged from the kit. |
+| `config.h` | The settings above, the prop's `PROP_NAME` (its name, as above), the port, the protocol version. |
 | `secrets.h` | `#define WIFI_PASS "CHANGE-ME"` (and `WIFI_SSID` from `ssid`, else `"CHANGE-ME"`). **Written only if it is not there**: the person's password is never overwritten. |
 | `README.md` | The steps, below, with this prop's board and pin filled in. |
 
@@ -998,8 +1020,11 @@ and says so. The steps, in the generated `README.md`:
    library "Adafruit NeoPixel" (Library Manager).
 2. Open `secrets.h` in this folder and type the network's name and password between the quotes. This file is
    yours: do not share it. The show never holds it.
-3. Open `<id>.ino`. Choose the board (**<board name>**) and the port. *If this board already runs something
-   you care about, save it first:* `esptool.py read_flash 0 ALL before.bin`.
+3. Open `<name>.ino`. Choose the board (**<board name>**) and the port. *If this board already runs something
+   you care about, save it first:* `esptool.py read_flash 0 ALL before.bin`. Which port is the board: Tools ▸ Port,
+   unplugged and plugged back in to see which one comes and goes; what it is called on a Mac (`/dev/cu.usbserial-…`,
+   `/dev/cu.usbmodem…`), on Windows (`COM3` or higher, Device Manager) and on Linux (`/dev/ttyUSB0`, the `dialout`
+   group); and with none: another cable (many carry power only), then the CP210x or CH340 driver.
 4. Upload. The light comes up in its own look within two seconds, before it has found the network.
 5. In Endless Cues, on the Rig page, press **Look for props**. It should answer by name. If it does not: the
    same network as this computer? 2.4 GHz? (An ESP32 does not join 5 GHz, or a WPA3-only network.)

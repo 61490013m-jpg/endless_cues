@@ -9,8 +9,11 @@
  *
  *   OPTIONS                  what may be set, with defaults (the tool's schema and the Rig's form read it)
  *   BOARDS                   the boards the steps know by name, with each one's usual pin and the pins to keep off
- *   files(device, options)   → [{ path, text }] under props/<device id>/ (and props/.gitignore); throws, with the
+ *   files(device, options, devices)
+ *                            → [{ path, text }] under props/<its name>/ (and props/.gitignore); throws, with the
  *                            sentence to show, for an option that cannot be used (a boot pin, an address that is not one)
+ *   propName(device, devices) the name a prop answers with, and its folder: its device's name made safe ("Lantern B":
+ *                            lantern_b), with _2, _3… for a second device whose name makes the same
  *   protocol()               the kit's protocol as text, for the steps and for the guide for coding agents
  *
  * The files are staged on a proposal and written when a person accepts it (core/show/files.ts), and
@@ -83,6 +86,27 @@ function define(text: string, name: string, value: unknown): string {
 /** A header from the kit with its opening comment replaced by one for this prop. */
 const body = (text: string) => text.slice(text.search(/^#define/m));
 
+/** A device's name as a prop's name and folder: lower case, letters, digits and _, starting with a letter. */
+function slug(text: unknown): string {
+  const s = String(text || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  return (/^[a-z]/.test(s) ? s : s ? `prop_${s}` : '').slice(0, 28).replace(/_+$/, '');
+}
+/** The name a prop answers "are you there?" with, which is also its folder under props/: its device's name made safe,
+ *  so that a light renamed "Lantern B" is lantern_b, not the model it came from. Unique within the show: a second device
+ *  whose name makes the same gets _2 (in the show's order). A name that makes nothing (all symbols) is the device's id. */
+function propName(device: KitDevice, devices: KitDevice[] = []): string {
+  const all = devices.some((d) => d.id === device.id) ? devices : [...devices, device];
+  const used = new Set<string>();
+  for (const d of all) {
+    const base = slug(d.name) || d.id;
+    let name = base;
+    for (let n = 2; used.has(name); n++) name = `${base}_${n}`;
+    if (d.id === device.id) return name;
+    used.add(name);
+  }
+  return device.id;
+}
+
 /** The options as they will be used: defaults filled in, each one checked. */
 function settle(device: KitDevice | null | undefined, options: Record<string, unknown> | null = {}): KitSettings {
   if (!device || !ID.test(String(device.id || ''))) refuse(t('firmware is written for a device of the show: it has none with that id'));
@@ -141,11 +165,11 @@ function protocol() {
   ].join('\n');
 }
 
-function configFor(device: KitDevice, o: KitSettings): string {
+function configFor(device: KitDevice, o: KitSettings, name: string): string {
   const light = o.sketch === 'light';
   let text = body(read(light ? 'prop-light' : 'prop-switch', 'config.h'));
   const set = (name: string, value: unknown) => { text = define(text, name, value); };
-  set('PROP_NAME', cString(device.id));
+  set('PROP_NAME', cString(name));
   set('BOARD_LABEL', cString(o.board));
   set('FIXED_ADDRESS', cString(o.address || ''));
   if (light) {
@@ -162,7 +186,8 @@ function configFor(device: KitDevice, o: KitSettings): string {
     '// sketch has no other line that is this prop’s alone. Change a value and upload again; asking Endless Cues',
     '// to write the firmware again writes this file again.',
     '//',
-    `// PROP_NAME is the device’s id in the show (${device.id}): it is the name the prop answers “are you there?” with.`,
+    `// PROP_NAME is made from the device’s name in the show (${device.name || device.id}): it is the name the prop answers`,
+    '// “are you there?” with, and how the Rig knows which device it is.',
     '',
     text.replace(/\s+$/, ''), '',
   ].join('\n');
@@ -183,8 +208,8 @@ function secretsFor(o: KitSettings): string {
   ].join('\n');
 }
 
-function stepsFor(device: KitDevice, o: KitSettings): string {
-  const board = BOARDS[o.board], light = o.sketch === 'light', id = device.id;
+function stepsFor(device: KitDevice, o: KitSettings, id: string): string {
+  const board = BOARDS[o.board], light = o.sketch === 'light';
   const thing = light ? `the strip’s data wire on GPIO ${o.pin}, ${o.count} LEDs, ${o.order}` : `a ${o.output} on GPIO ${o.pin}`;
   return [
     `# ${device.name || id}: firmware`,
@@ -207,6 +232,13 @@ function stepsFor(device: KitDevice, o: KitSettings): string {
     `1. Install the Arduino IDE (free). In it, add the ESP32 boards (Boards Manager ▸ “esp32”, by Espressif)${light ? '; then add the library “Adafruit NeoPixel” (Library Manager)' : ''}.`,
     '2. Open `secrets.h` in this folder and type the network’s name and password between the quotes. This file is yours: do not share it. The show never holds it.',
     `3. Open \`${id}.ino\`. Choose the board (**${board.name}**) and the port.${board.note ? ` ${board.note}` : ''} *If this board already runs something you care about, save it first:* \`esptool.py read_flash 0 ALL before.bin\`.`,
+    '',
+    '   **Which port is the board?** Plug it in with a USB cable and open **Tools ▸ Port**. Unplug it and look again: the port that went is the board; plug it back in and choose that one.',
+    '   - On a Mac it is called `/dev/cu.usbserial-…`, `/dev/cu.SLAB_USBtoUART`, `/dev/cu.wchusbserial…` or `/dev/cu.usbmodem…` (not `Bluetooth-Incoming-Port`).',
+    '   - On Windows it is `COM3` or higher (Device Manager ▸ Ports (COM & LPT) shows it appear as you plug it in).',
+    '   - On Linux it is `/dev/ttyUSB0` or `/dev/ttyACM0`. If the upload is refused, add yourself to the `dialout` group (`sudo usermod -aG dialout $USER`) and log in again.',
+    '   - **No port appears?** Try another USB cable: many carry power only. Then install the driver for the board’s USB chip, which is printed on the chip beside the USB socket: CP210x (Silicon Labs) or CH340 (WCH). From a terminal, `arduino-cli board list` lists the ports too.',
+    '',
     `4. Upload. ${light ? 'The light comes up in its own look within two seconds, before it has found the network.' : 'It starts in its resting state at once, before it has found the network.'}`,
     '5. In Endless Cues, on the Rig page, press **Look for props**. It should answer by name. If it does not: is it on the same network as this computer? Is that network 2.4 GHz? (An ESP32 does not join 5 GHz, or a WPA3-only network.)',
     `6. Press **Try ▸ Identify**. ${light ? 'It blinks white for two seconds.' : 'A switch does not move for Identify: its row on the Rig page turning ready is the sign. Try ▸ Pulse moves it.'}`,
@@ -247,19 +279,21 @@ function stepsFor(device: KitDevice, o: KitSettings): string {
   ].join('\n');
 }
 
-/** The files for one prop: props/<id>/<id>.ino, ec_osc.h, config.h, secrets.h, README.md, and props/.gitignore. */
-function files(device: KitDevice, options: Record<string, unknown> | null = {}): { path: string; text: string }[] {
+/** The files for one prop: props/<name>/<name>.ino, ec_osc.h, config.h, secrets.h, README.md, and props/.gitignore.
+ *  `devices`: the show's devices, so that its name is its own (propName). */
+function files(device: KitDevice, options: Record<string, unknown> | null = {}, devices: KitDevice[] = []): { path: string; text: string }[] {
   const o = settle(device, options);
-  const dir = `props/${device.id}`;
+  const name = propName(device, devices);
+  const dir = `props/${name}`;
   const sketch = o.sketch === 'light' ? read('prop-light', 'prop-light.ino') : read('prop-switch', 'prop-switch.ino');
   return [
-    { path: `${dir}/${device.id}.ino`, text: sketch },
+    { path: `${dir}/${name}.ino`, text: sketch },
     { path: `${dir}/ec_osc.h`, text: read('ec_osc.h') },
-    { path: `${dir}/config.h`, text: configFor(device, o) },
+    { path: `${dir}/config.h`, text: configFor(device, o, name) },
     { path: `${dir}/secrets.h`, text: secretsFor(o) },
-    { path: `${dir}/README.md`, text: stepsFor(device, o) },
+    { path: `${dir}/README.md`, text: stepsFor(device, o, name) },
     { path: 'props/.gitignore', text: 'secrets.h\nbuild/\n' },
   ];
 }
 
-export { files, settle, protocol, OPTIONS, BOARDS, EFFECTS, STATUS };
+export { files, settle, protocol, propName, slug, OPTIONS, BOARDS, EFFECTS, STATUS };

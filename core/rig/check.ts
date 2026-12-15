@@ -33,7 +33,7 @@
  *   modules    [{ id, name, enabled, running, status: { ok, text } }]
  *   timecode   { arriving }
  *   overrides  [{ id, label, on }]
- *   script     { found, why, lines, marks, missing: [{ number, line }] }
+ *   script     { found, why, lines, marks, missing: [{ number, line, name }] }
  *   ticks      { checkId: true }
  *
  * Pure: no disk, no network (folderFacts is the one function here that reads the folder).
@@ -62,7 +62,7 @@ export interface CheckFacts {
   modules?: { id: string; name: string; enabled?: boolean; running?: boolean; status?: { ok?: boolean; text?: string } }[];
   timecode?: { arriving?: boolean; text?: string } | null;
   overrides?: { id: string; label: string; on?: boolean }[];
-  script?: { file?: string; found?: boolean; why?: string; lines?: number; marks?: number; missing: { number: string; line: number }[] };
+  script?: { file?: string; found?: boolean; why?: string; lines?: number; marks?: number; missing: { number: string; line: number; name?: string }[] };
   ticks?: Record<string, boolean>;
 }
 /** A button on a row: `cmd` is the host command it sends. */
@@ -85,13 +85,16 @@ const and = (names: string[]) => (names.length < 2 ? names.join('') : t('{list} 
 
 /** What of the show's cues uses what: counted once, so each row can ask. */
 function uses(doc: ShowDoc) {
-  const u = { cues: 0, types: new Set<string>(), files: new Set<string>(), devices: new Set<string>(), patches: new Set<string>(), noPatch: false, inputs: new Set<string>(), mtc: false };
+  const u = { cues: 0, types: new Set<string>(), files: new Set<string>(), devices: new Set<string>(), patches: new Set<string>(), noPatch: false, inputs: new Set<string>(), mtc: false, unchosen: [] as string[] };
   show.walk(doc, (c) => {
-    u.cues++; u.types.add(c.type);
+    if (c.type !== 'section') u.cues++;      // (a heading is not a cue: the status bar counts the same way)
+    u.types.add(c.type);
     if (c.file) u.files.add(String(c.file));
     if (c.type === 'device' && c.device) u.devices.add(c.device);
     if (c.type === 'network') { if (c.patch) u.patches.add(c.patch); else u.noPatch = true; }
     if (c.type === 'mic') u.inputs.add(String(c.input || ''));
+    // (a Mic cue waiting, disarmed, for its input to be chosen: as an imported one comes in)
+    if (c.type === 'mic' && !c.input && c.armed === false) u.unchosen.push(c.number || c.name || t('one with no number'));
     if (c.type === 'timecode' && (c.output || 'mtc') === 'mtc') u.mtc = true;
   });
   return u;
@@ -132,7 +135,13 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
     // (named in the order they are in the list, which is the order they will be met in)
     const bad = new Map<string, string>();
     show.walk(doc, (c) => { if (why.has(c.id)) bad.set(c.id, why.get(c.id)!); });
-    if (!bad.size) row('show', 'show.cues', t('Every cue can run'), 'ready', tn(u.cues, '1 cue', '{n} cues'));
+    // (a flagged cue runs, but someone meant to look at it first: an import flags each one it could not bring across whole)
+    const flagged: string[] = [];
+    show.walk(doc, (c) => { if (c.flagged && c.type !== 'section') flagged.push(c.id); });
+    if (!bad.size && flagged.length) {
+      const f = byId.get(flagged[0])!;
+      row('show', 'show.cues', t('Every cue can run'), 'look', `${tn(u.cues, '1 cue', '{n} cues')} · ${tn(flagged.length, '1 flagged to look at', '{n} flagged to look at')}`, t('Look at each, then take its flag off (F, or Remove Flag from its right-click).'), { actions: [{ id: 'select', label: t('Show it'), cue: f.id }] });
+    } else if (!bad.size) row('show', 'show.cues', t('Every cue can run'), 'ready', tn(u.cues, '1 cue', '{n} cues'));
     else {
       const names = [...bad.keys()].map((id) => { const c = byId.get(id)!; return c.number || c.name || t('one with no number'); });
       const [first, why] = [...bad][0];
@@ -146,7 +155,7 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
     if (!sc) row('show', 'show.script', label, 'unknown', t('{file} has not been read', { file }));
     else if (!sc.found) row('show', 'show.script', label, 'look', t('{file} cannot be read', { file }), sc.why || t('Put {file} in the show folder, or name another script.', { file }));
     else if ((sc.missing || []).length) {
-      const marks = and(sc.missing.slice(0, 6).map((m) => t('{number} (line {line})', { number: m.number, line: m.line })));
+      const marks = and(sc.missing.slice(0, 6).map((m) => (m.name ? t('{number} {name} (line {line})', { number: m.number, name: m.name, line: m.line }) : t('{number} (line {line})', { number: m.number, line: m.line }))));
       const text = sc.missing.length > 6 ? t('{marks} and {n} more have no cue.', { marks, n: sc.missing.length - 6 }) : sc.missing.length === 1 ? t('{marks} has no cue.', { marks }) : t('{marks} have no cue.', { marks });
       row('show', 'show.script', label, 'look', text, t('Add a cue with each number.'));
     }
@@ -164,6 +173,8 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
     else if (a.fallback) row('sound', 'sound.output', goes(a.fallback), 'problem', t('away: on this computer’s default output'), t('Plug in {output}, or choose another in Settings ▸ Audio.', { output: a.fallback }));
     else if (a.ok === false) row('sound', 'sound.output', goes(name), 'problem', t('the output has failed'), t('Plug in {output}, or choose another in Settings ▸ Audio.', { output: name }));
     else row('sound', 'sound.output', goes(name), 'ready');
+    // the Master at its bottom: every sound is sent and none is heard
+    if (Number(s.audio.masterDb) <= -60) row('sound', 'sound.master', t('The Master is up'), 'problem', t('the Master is at −∞: nothing is heard'), t('Bring the Master fader up (the mixer, in Edit mode).'));
   }
   const far = s.audio.buses.filter((b) => Number(b.out) > 1);
   if (far.length && (a || app)) {
@@ -188,6 +199,7 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
     if (!inputs) row('sound', 'sound.mic', label, 'unknown', notHere());
     else if (!inputs.length) row('sound', 'sound.mic', label, 'problem', t('this computer has no audio input'), t('Plug in the microphone, or the interface it is on.'));
     else if (away.length) row('sound', 'sound.mic', label, 'problem', tn(away.length, '{inputs} is not connected', '{inputs} are not connected', { inputs: and(away.map((w) => `“${w}”`)) }), t('Plug it in, or choose another input on the Mic cue.'));
+    else if (u.unchosen.length) row('sound', 'sound.mic', label, 'look', tn(u.unchosen.length, 'no input chosen for Mic cue {cues}: it is disarmed until one is', 'no input chosen for Mic cues {cues}: they are disarmed until one is', { cues: listOf(u.unchosen) }), t('Choose its input on the Mic cue’s Mic tab, then arm it.'));
     else row('sound', 'sound.mic', label, 'ready', wanted.length ? and(wanted) : t('this computer’s default input'));
   }
 
@@ -238,6 +250,11 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
     let state = l.state === 'problem' && !needed ? 'look' : l.state;
     let text = how === 'none' && state === 'unknown' ? cannot() : l.text || '';
     let why = fix;
+    // what the network says of the last message sent to it: that nothing was listening (the system said so), or that
+    // it went with no way to know whether it arrived
+    const sent = net && facts.network && facts.network.patches ? facts.network.patches[d.id] : null;
+    if (sent && sent.state === 'error' && sent.text && !l.held) { state = needed ? 'problem' : 'look'; text = sent.text; why = t('Check its address and port, and that it is switched on.'); }
+    else if (sent && sent.state === 'sent' && how === 'none' && state === 'unknown') text = t('sent; there is no way to know whether it arrived. Press Try and look at it.');
     const warns = (l.reports || []).filter((r) => r.warn);
     if (state === 'ready' && warns.length) { state = 'look'; text = `${text} · ${warns.map((r) => `${r.label} ${r.value}${r.unit ? ` ${r.unit}` : ''}`).join(', ')}`; why = t('{what} out of range.', { what: and(warns.map((r) => r.label)) }); }
     if (l.state === 'problem' && !needed) text = `${text} · ${used ? t('not needed') : t('no cue uses it')}`;
@@ -318,6 +335,17 @@ function summary(list: { state: string }[] = [], at = Date.now()) {
   return { ready, total, look, problems, unknown, at, text };
 }
 
+/** The line said as Show mode starts: what on the Rig is not ready ("Show mode. Not ready on the Rig: Eos (not
+ *  answering)."), problems first; '' when nothing is. Unsaved changes and the checklist's unticked lines are left out:
+ *  they are not a part of the rig failing. It never stops Show mode. */
+function showModeLine(list: CheckItem[] = []) {
+  const bad = [...list.filter((i) => i.state === 'problem'), ...list.filter((i) => i.state === 'look' && i.id !== 'show.saved' && i.group !== 'before')];
+  if (!bad.length) return '';
+  const named = bad.slice(0, 3).map((i) => (i.text ? t('{name} ({why})', { name: i.label, why: i.text }) : i.label));
+  const rest = bad.length - named.length;
+  return t('Show mode. Not ready on the Rig: {items}.', { items: rest > 0 ? tn(rest, '{list} and 1 more', '{list} and {n} more', { list: named.join(', ') }) : and(named) });
+}
+
 /**
  * What a show folder alone can say, with no app running: whether it has unsaved changes from the app, which
  * files are there, and the script's marks. Everything else (the output device, MIDI, the stage) needs the app.
@@ -344,4 +372,4 @@ function folderFacts(showDir: string | null | undefined, doc: ShowDoc): CheckFac
   return facts;
 }
 
-export { items, summary, folderFacts, patchToDevice, GROUPS, STATES };
+export { items, summary, showModeLine, folderFacts, patchToDevice, GROUPS, STATES };

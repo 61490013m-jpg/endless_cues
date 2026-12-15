@@ -136,7 +136,7 @@ export function SoundDesign({ cue, s, info, pending }: SoundDesignProps) {
   const saved = { chain: added ? {} : was && was.fields.get('chain') ? (was.fields.get('chain')!.rawFrom || {}) as Rack : chain, eq: added ? {} : was && was.fields.get('eq') ? (was.fields.get('eq')!.rawFrom || {}) as Bands : eq };
   const kind = ((s.mixer.kinds || {})[cue.bus || (cue.type === 'mic' ? 'vocals' : 'effects')]) || '';
   const S = info.sound;
-  const offer = S.offer[kind] && !cue.chain && !cue.eq ? { kind, preset: S.offer[kind] } : null;
+  const offer = S.offer[kind] && !cue.chain && !cue.eq && !cue.eqOff ? { kind, preset: S.offer[kind] } : null;
   const playing = s.engine.active.some((a: { id: string; kind: string }) => a.id === cue.id && a.kind === 'audio');
   // A knob with a line over it (Time & Loops) shows where the line is (where the sound is playing, else at its
   // Start), and turning it moves the whole line by as much, along the knob's own scale.
@@ -146,7 +146,8 @@ export function SoundDesign({ cue, s, info, pending }: SoundDesignProps) {
     lines=${{ at: (lid: string) => ((cue.automation || {})[lid]) || null, here, shift: (lid: string, moved: LanePoint[], label: string) => setCue(cue.id, Lanes.propsFor(cue, lid, moved), label) }}
     setChain=${(value: Rack | null, label: string) => setCue(cue.id, withLanes({ chain: value }), label)}
     setEq=${(value: Bands | null, label: string) => setCue(cue.id, { eq: value }, label)}
-    setBoth=${(c: Rack | null, e: Bands | null, label: string) => setCue(cue.id, withLanes({ chain: c, eq: e }), label)} />`;
+    eqOff=${(cue.eqOff || null) as Bands | null} setEqOff=${(on: Bands | null, off: Bands | null, label: string) => setCue(cue.id, { eq: on, eqOff: off }, label)}
+    setBoth=${(c: Rack | null, e: Bands | null, label: string) => setCue(cue.id, { ...withLanes({ chain: c, eq: e }), ...(cue.eqOff ? { eqOff: null } : {}) }, label)} />`;
 }
 
 /** What the rack edits, and where its changes go: a cue (the inspector), or a mic's voice being designed (Mics). */
@@ -157,6 +158,10 @@ export interface RackProps {
   setChain: (value: Rack | null, label: string) => void;
   setEq: (value: Bands | null, label: string) => void;
   setBoth: (chain: Rack | null, eq: Bands | null, label: string) => void;
+  /** the eq switched off on its card (a cue's `eqOff`), and how its power is switched: the bands heard and the bands
+   *  kept, in one edit. None: the eq has no power button (a mic's voice) */
+  eqOff?: Bands | null;
+  setEqOff?: (on: Bands | null, off: Bands | null, label: string) => void;
   /** as last saved, to mark what has changed since (none: nothing is marked) */
   saved?: { chain: Rack; eq: Bands } | null;
   /** a sound's lines over its settings (Time & Loops): a knob with one moves the whole line */
@@ -170,8 +175,12 @@ export interface RackProps {
   top?: ComponentChildren;
 }
 /** The rack itself: the chain as a row of devices, left to right in the order they run, the eq among them. */
-export function RackView({ id, chain: chainIn, eq: eqIn, s, info, setChain, setEq: putEq, setBoth, saved = null, lines = null, offer = null, note = null, flags = false, top = null }: RackProps) {
-  const [chainNow, sentChain] = useSent<Rack>(id, chainIn), [eqNow, sentEq] = useSent<Bands>(id, eqIn);
+export function RackView({ id, chain: chainIn, eq: eqIn, s, info, setChain, setEq: putOn, setBoth, eqOff = null, setEqOff, saved = null, lines = null, offer = null, note = null, flags = false, top = null }: RackProps) {
+  const [chainNow, sentChain] = useSent<Rack>(id, chainIn), [eqOn, sentEq] = useSent<Bands>(id, eqIn);
+  // the eq switched off: its card shows (and edits) the bands kept, and plays nothing
+  const off = !!setEqOff && !!eqOff && Object.keys(eqOff).length > 0;
+  const eqNow = off ? eqOff : eqOn;
+  const putEq = (value: Bands | null, label: string) => (off ? setEqOff!(null, value, label) : putOn(value, label));
   const S = info.sound, chain: Rack = chainNow || {}, eq: Bands = eqNow || {};
   const [name, setName] = useState('');
   const [eqShown, setEqShown] = useState(false);          // an eq added and not yet moved (an eq of nothing is not kept)
@@ -222,13 +231,18 @@ export function RackView({ id, chain: chainIn, eq: eqIn, s, info, setChain, setE
     const n = name.trim().slice(0, 40);
     if (!n || (!chainNow && !eqNow)) return;
     const { bypass, ...kept } = chain;
-    edit([{ op: 'show.set', path: 'settings.audio.chains', value: { ...mine, [n]: { ...(Object.keys(kept).length ? { chain: kept } : {}), ...(eqNow ? { eq: eqNow } : {}) } } }], `save preset ${n}`);
+    edit([{ op: 'show.set', path: 'settings.audio.chains', value: { ...mine, [n]: { ...(Object.keys(kept).length ? { chain: kept } : {}), ...(eqOn ? { eq: eqOn } : {}) } } }], `save preset ${n}`);
     setName('');
   };
   const forget = (n: string) => { const next = { ...mine }; delete next[n]; edit([{ op: 'show.set', path: 'settings.audio.chains', value: Object.keys(next).length ? next : undefined }], `remove preset ${n}`); };
 
   const rings = isOn({ key: 'reverb' }) || isOn({ key: 'delay' });
   const showEq = !!eqNow || eqShown;
+  const eqPower = () => {
+    if (off) { sentEq(eqOff); setEqOff!(eqOff, null, 'EQ on'); return; }
+    if (!eqOn) return;                   // (an eq of nothing has nothing to switch off)
+    sentEq(null); setEqOff!(null, eqOn, 'EQ off');
+  };
 
   // ── the devices, in the order they run (the eq after the filters) ──
   const here = lines ? lines.here : 0;
@@ -271,9 +285,9 @@ export function RackView({ id, chain: chainIn, eq: eqIn, s, info, setChain, setE
     const b = S.eq.find((x) => x.key === band) || S.eq[0], v = bandOf(b), sv = bandOf(b, savedEq);
     const P: Record<string, KnobParam> = { gain: { key: 'db', label: 'Gain', unit: 'dB', min: -40, max: 6, def: 0 }, hz: { key: 'hz', label: 'Freq', unit: 'Hz', min: 20, max: 20000, def: b.hz }, q: { key: 'q', label: 'Q', unit: '', min: 0.1, max: 18, def: b.q } };
     const k = (p: KnobParam) => html`<${ParamKnob} key=${`${b.key}.${p.key}`} id=${`eq.${b.key}.${p.key}`} p=${p} label=${p.key === 'db' ? t('Gain') : p.key === 'hz' ? t('Freq') : p.label} value=${v[p.key]} pending=${v[p.key] !== sv[p.key]} onCommit=${(x: number) => setEq(b, p.key, x)} />`;
-    return html`<${Device} key="eq" id="eq" label=${t('EQ')} help=${t('Four bands, after the filters. A band at 0 dB is out of the path.')} on=${true} power=${false} pending=${!same(savedEq, eq)}
+    return html`<${Device} key="eq" id="eq" label=${t('EQ')} help=${t('Four bands, after the filters. A band at 0 dB is out of the path.')} on=${!off} power=${!!setEqOff} pending=${!same(savedEq, eq)}
       curve=${curvePath((hz) => eqDb(bands, hz), 120, 34, 18, -18)} zero=${0.5} knobs=${[k(P.gain), k(P.hz), b.q ? k(P.q) : null]}
-      onRemove=${() => { setEqShown(false); sentEq(null); putEq(null, 'eq removed'); }}>
+      onPower=${eqPower} onRemove=${() => { setEqShown(false); sentEq(null); if (off) setEqOff!(null, null, 'eq removed'); else putEq(null, 'eq removed'); }}>
       <div class="seg dev-bands">${S.eq.map((x) => html`<button key=${x.key} class=${cx(band === x.key && 'on', bandOf(x).db && 'set')} data-band=${x.key} title=${t(x.label)} onClick=${() => setBand(x.key)}>${({ low: t('Low'), mid: '1', mid2: '2', high: t('High') } as Record<string, string>)[x.key] || t(x.label)}</button>`)}</div>
     <//>`;
   };

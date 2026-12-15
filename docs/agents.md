@@ -17,8 +17,9 @@ operations, so none of them can leave a show the app cannot open.
 ## Turning it on
 
 In the app: **Settings ▸ Assistant ▸ Let coding agents work on the show**. It is this computer's setting and off until
-you switch it on ([00-defaults](specs/00-defaults.md)). Until then the app answers no agent, watches no file and
-offers no API. (The show file and the `ec` command line need no switch: they do not touch the running app.)
+you switch it on ([00-defaults](specs/00-defaults.md)). Until then the app answers no agent, reads in no change made to
+`show.json` and offers no API. (It still notices one, says so, and never saves over it unasked: section 1. The show
+file and the `ec` command line need no switch: they do not touch the running app.)
 
 **Settings ▸ Assistant ▸ Apply at once** decides what happens to a change an agent makes: off (the default), it waits
 for you in the cue list, each change with its own Accept and Reject; on, it lands at once, as one undoable edit. Never
@@ -48,7 +49,17 @@ format is [specs/03-show-file.md](specs/03-show-file.md); every cue type's field
 changed since it last saved or read the file, brings only that onto the show as it is in the window (so unsaved
 changes made in the window are kept), and shows it as a proposal in the cue list. A change it cannot bring across on
 its own (a list added) is offered with the file as a whole, and the proposal says so. The app's own saves are not
-taken for changes.
+taken for changes. If the show changes in the window while the proposal waits, Accept brings it onto the show as it is
+then; only where both changed the same thing is it refused, in words.
+
+**With agents not let in**, the app still watches `show.json`, reads nothing in, and says above the cue list that the
+file changed and what changed, with *Turn on* (agents let in from then on) and *Reload from disk* (the change brought
+in once, the window's unsaved changes kept, as an undoable edit).
+
+**Saving never writes over a change made outside in silence.** While a change to `show.json` has not been accepted or
+turned down, Save in the app asks: *Bring It In and Save* (when the file's change and the window's can both be kept),
+*Keep Mine and Save*, or *Cancel*. Whatever the file held before a save writes over it is kept as a version (author
+`outside`). `POST /api/save` is refused (409) while such a change waits.
 
 **Tips for editing it by hand:**
 
@@ -59,8 +70,8 @@ taken for changes.
 
 ## 2. The `ec` command line
 
-`node bin/ec.js` from a checkout (from an installed app: the command line Settings ▸ Assistant shows for this
-computer). No window, no Electron.
+`node bin/ec.js` from a checkout (from an installed app: the line **Help ▸ The Command Line (ec)…** shows for this
+computer; it needs no switch). No window, no Electron.
 
 ```bash
 ec outline  My.ecshow                 # every cue, as the assistant is shown it

@@ -64,7 +64,8 @@ def knob(row, column, level):
 def matrix(main, extra=()):
     entries = {0: knob(0, 0, main), 1: knob(0, 1, 1.0), 2: knob(0, 2, 1.0), 1026: knob(1, 1, 1.0), 2052: knob(2, 2, 1.0)}
     for i, k in enumerate(extra):
-        entries[5000 + i] = k
+        at = k.fields['row'] * 1025 + k.fields['column']      # where QLab keeps that knob: one given again replaces the default's
+        entries[at if at in entries else 5000 + i] = k
     return Obj('AudioLevelMatrix', entries=entries, rows=1025, columns=1025, gangs={})
 
 

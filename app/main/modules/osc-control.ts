@@ -160,6 +160,9 @@ export function create({ log, changed, host, net, now = Date.now }: Pick<ModuleC
     const clients = new Map<string, Client>();          // "addr:port" ("tcp/addr:port" for a connection) -> { until, perms, updates, keep, send, always, replyPort, tcp, listen, format }
     let playing: Heard | null = null;                 // what the listeners (/listen) were last told about (null: nobody listens)
     let saying = '';                    // the event a command being done is to be reported as, when its own name does not say ("/stop": stopAll)
+    let sender = '';                    // who sent the message being acted on ("192.168.1.20:53001"), for the show log
+    let refusal = '';                   // why the message being acted on did nothing, for the monitor ("no cue numbered 99")
+    let skipped = '';                   // …or why it was answered and still did nothing (its cue is disarmed)
     const can = (what: string) => !!(host.supports && host.supports(what));       // an op a newer host has (a cue loaded by id, one cue reset, the playhead taken off)
     const fails = new Map<string, { n: number; until: number }>();            // address -> { n, until }: wrong passcodes, and when the next try is listened to
     let seen: Picture | null = null;                    // what the subscribers were last told about (null: nobody is subscribed)
@@ -267,7 +270,7 @@ export function create({ log, changed, host, net, now = Date.now }: Pick<ModuleC
     const err = (why: unknown): Reply => ({ status: 'error', data: why });
     /** The host's answer as a reply. */
     const told = (res: HostResult | null) => (res && res.error ? err(res.error) : ok());
-    const act = (c: Cmd) => host.cmd({ ...c, from: 'osc' } as Cmd) as HostResult;
+    const act = (c: Cmd) => host.cmd({ ...c, from: 'osc', ...(sender ? { sender } : {}) } as Cmd) as HostResult;
 
     /** "/cue/…" and "/cue_id/…". */
     function onCue(a: string, args: OscValue[], need: (level: Level) => void): Reply {
@@ -293,6 +296,9 @@ export function create({ log, changed, host, net, now = Date.now }: Pick<ModuleC
         need('control');
         let res: HostResult | null = null;
         for (const c of cues) { res = act({ ...VERBS[method], id: c.id } as Cmd); if (res && res.error) break; }
+        // (a disarmed cue is answered as started, as it would be, and skipped: the monitor says why nothing played)
+        const off = cues.filter((c) => v.disarmed.has(c.id));
+        if (VERBS[method].op === 'start' && off.length === cues.length && !(res && res.error)) skipped = off[0].number ? t('cue {number} is disarmed: skipped', { number: String(off[0].number) }) : t('{name} is disarmed: skipped', { name: v.label(off[0]) });
         return told(res);
       }
       if ((method === 'load' || method === 'loadAt') && rest.length === 1) {
@@ -529,6 +535,7 @@ export function create({ log, changed, host, net, now = Date.now }: Pick<ModuleC
       if (known && !alive(known)) { clients.delete(who); known = null; }
       /** One reply to the sender; returns the status that went. */
       const reply = (status: string, data?: unknown) => {
+        if (status !== 'ok') refusal = status === 'denied' ? (typeof data === 'string' && /needs/.test(data) ? data : t('not allowed: a passcode is needed')) : typeof data === 'string' && data ? data : status;
         const c = clients.get(who);
         // a plain command that went well is answered only where the sender asked for that ("/alwaysReply 1"), as QLab does
         if (status === 'ok' && data === undefined && !(c && c.always)) return status;
@@ -618,6 +625,7 @@ export function create({ log, changed, host, net, now = Date.now }: Pick<ModuleC
       }
 
       let r: Reply;
+      sender = `${from.address}:${from.port}`;
       try {
         if (cueish) r = onCue(a, args, need);
         else if (showish) r = onShow(a, args, from, need);
@@ -633,9 +641,10 @@ export function create({ log, changed, host, net, now = Date.now }: Pick<ModuleC
       } catch (e) {
         if (e instanceof Denied) { reply('denied', e.message); changed(); return true; }
         log(`${msg.address}: ${(e as Error).message}`); r = err((e as Error).message);
-      } finally { saying = ''; }
+      } finally { saying = ''; sender = ''; }
       const status = reply(r.status, r.data);
       if (r.data === undefined || status !== 'ok') changed();          // (something was done or refused: the status line says so; a read changes nothing)
+      if (status === 'ok' && skipped) { refusal = skipped; return true; }
       return status === 'ok' ? 'done' : true;        // ('done': it did something; a command for a cue that is not there did not)
     }
 
@@ -717,7 +726,8 @@ export function create({ log, changed, host, net, now = Date.now }: Pick<ModuleC
       onState() { onState(); onPlaying(); },
       start(config: Config) {
         cfg = { ...config }; access = accessOf(cfg); heard = 0;
-        if (net) off = net.onMessage((msg, from, send) => onOsc(msg, from, send) === 'done');
+        // (a message of ours that did nothing says why in the monitor: "no cue numbered 99", "this needs control access")
+        if (net) off = net.onMessage((msg, from, send) => { refusal = ''; skipped = ''; const r = onOsc(msg, from, send); return r === 'done' ? true : r ? refusal || t('refused') : false; });
         // a remote that hangs up is forgotten at once (its passcode with it)
         if (net && net.onGone) offGone = net.onGone((from) => forget(keyOf(from)));
         if (host.onCmd) offCmd = host.onCmd(onCmd);

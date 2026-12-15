@@ -15,6 +15,7 @@
  */
 import * as dgram from 'dgram';
 import * as os from 'os';
+import { propName } from '../kit/kit';
 import * as osc from '../net/osc';
 import type { OscMessage } from '../net/osc';
 import type { Device } from '../show/types';
@@ -50,7 +51,8 @@ function scan({ devices = [], port = PORT, wait = WAIT_MS, targets = null }: { d
         const name = String(m.args[0] ?? '');
         // (a prop that heard the hello twice, on the broadcast and on its own address, is one prop)
         if (!name || [...found.values()].some((f) => f.name === name && f.port === from.port && (f.host === from.address || f.host === '127.0.0.1' || from.address === '127.0.0.1'))) continue;
-        const same = devices.find((d) => d.id === name) || devices.find((d) => String(d.name).toLowerCase() === name.toLowerCase());
+        // (a prop answers with the name its firmware was written with: its device's name made safe, or, before, its id)
+        const same = devices.find((d) => propName(d, devices) === name) || devices.find((d) => d.id === name) || devices.find((d) => String(d.name).toLowerCase() === name.toLowerCase());
         const here = devices.find((d) => d.host === from.address && Number(d.port) === from.port);
         const known = same || here || null;
         found.set(`${from.address}:${from.port}`, { name, kind: String(m.args[1] ?? 'light'), fw: String(m.args[2] ?? ''), host: from.address, port: from.port, state: String(m.args[3] ?? ''),

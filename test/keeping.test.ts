@@ -68,7 +68,7 @@ test('going back to a backup is an edit: undoable, and not kept until saved', ()
 test('a template starts a new show: the same cues and settings, a new id, its sounds found, no secrets', () => {
   const dir = tmp('templates');
   let doc = sample();
-  doc = applyOps(doc, [{ op: 'show.set', path: 'modules.osc-control.passcode', value: '4321' }, { op: 'show.set', path: 'modules.web-remote.key', value: 'abcd1234' },
+  doc = applyOps(doc, [{ op: 'show.set', path: 'modules.osc-control.passcode', value: '4321' }, { op: 'show.set', path: 'modules.backup-link.passcode', value: 'abcd1234' },
     { op: 'show.set', path: 'settings.go.panicFade', value: 2.5 }]).doc;
   const t = templates.templateOf(doc, { name: 'Our: usual/rig', showDir: path.join(dir, 'Old.ecshow') });
   assert.equal(JSON.stringify(t).includes('4321') || JSON.stringify(t).includes('abcd1234'), false, 'no passcode or key leaves the show');
@@ -267,7 +267,7 @@ test('an unreadable show file with no version opens its newest backup; with neit
 
 // ── Save As: the copy taken to the venue has every file ───────────────────────
 
-import { collect, collectedText } from '../core/show/collect';
+import { collect, collectedText, reaim } from '../core/show/collect';
 
 test('Save As brings every file along: a folder of sounds keeps its shape, files from elsewhere come into media/, MIDI files too', () => {
   const root = tmp('collect'), from = path.join(root, 'My sounds'), to = path.join(root, 'Tour.ecshow'), else_ = path.join(root, 'elsewhere');
@@ -310,7 +310,9 @@ test('Save As from a show with no folder: sounds named by where they are come in
   const doc = build([{ op: 'cue.add', cue: { type: 'audio', number: '1', file: path.join(root, 'a.wav') } }, { op: 'cue.add', cue: { type: 'memo', number: '2' } }]).doc;
   const r = collect(doc, { from: null, to });
   assert.deepEqual(r.ops, [{ op: 'cue.set', id: doc.lists[0].cues[0].id, props: { file: 'media/a.wav' } }]);
-  assert.equal(collectedText({ ops: [], copied: 0, bytes: 0, missing: [] }), '');
+  assert.deepEqual(r.names, { [path.join(root, 'a.wav')]: 'media/a.wav' }, 'how each name changed, for other copies of the show (its undo steps)');
+  assert.equal(reaim(JSON.parse(JSON.stringify(doc)), r.names).lists[0].cues[0].file, 'media/a.wav');
+  assert.equal(collectedText({ ops: [], copied: 0, bytes: 0, missing: [], names: {} }), '');
 });
 
 test('a rescue that cannot be written leaves the folder as it was: the unreadable file still there, and the changes journalled', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {

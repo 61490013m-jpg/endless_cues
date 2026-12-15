@@ -8,7 +8,7 @@ export interface PropsClip { cue: Cue; properties: { key: string; label: string;
 /** A line of Check the show (core/show/check.ts `checkShow`). */
 export interface CheckLine { id?: string | null; level?: 'problem' | 'look'; text: string; rig?: boolean }
 /** The host's answer to `check`: the lines, and a few words for all of them. */
-type Checked = { lines: CheckLine[]; summary: string };
+type Checked = { lines: CheckLine[]; summary: string; imported?: boolean };
 
 /** What makes a cue that cue, more than how it behaves: left unticked until asked for. */
 const ITS_OWN = ['name', 'notes', 'file', 'target', 'hotkey', 'oscTrigger', 'midiTrigger', 'clockTrigger', 'flagged', 'message', 'midi', 'lightCue'];
@@ -67,7 +67,7 @@ export function Checks({ s, byId, reveal, close, openRig }: { s: State; byId: Cu
   const go = (x: CheckLine) => (x.id && byId.has(x.id) ? reveal(x.id) : x.rig && openRig ? openRig() : null);
   const row = (x: CheckLine, mark: string, kind: string, k: string) => html`<button key=${k} class="check" data-check-line=${x.level} onClick=${() => go(x)} title=${x.text}><span class=${cx('mk', kind)}>${mark}</span><span class="nm">${x.id ? name(x.id) : t('Rig')}</span>${x.text ? html`<span class="why">${x.text}</span>` : null}</button>`;
   return html`<div class="checks" data-checks>
-    <div class="ch"><b>${t('Check')}</b><span class="dim" style="margin-left:10px" data-check-summary>${r ? r.summary : t('Checking…')}</span><span class="grow"></span><button class="btn ghost small icon" onClick=${close} title=${t('Close (Esc)')}>×</button></div>
+    <div class="ch"><b>${t('Check')}</b><span class="dim" style="margin-left:10px" data-check-summary>${r ? r.summary : t('Checking…')}</span><span class="grow"></span>${r && r.imported ? html`<button class="btn ghost small" data-check-import onClick=${() => ec.cmd({ op: 'import-report' })} title=${t('What came across from QLab, and what did not')}>${t('Import report')}</button>` : null}<button class="btn ghost small icon" onClick=${close} title=${t('Close (Esc)')}>×</button></div>
     <div class="cb">
       ${problems.length ? html`<h4>${t('Problems · {n}', { n: problems.length })}</h4>${problems.map((x, i) => row(x, '✕', 'x', `p${i}`))}` : null}
       ${looks.length ? html`<h4>${t('To look at · {n}', { n: looks.length })}</h4>${looks.map((x, i) => row(x, '▲', 'w', `l${i}`))}` : null}

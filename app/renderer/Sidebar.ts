@@ -1,9 +1,11 @@
 // What is happening now: the waveform of what is playing (with its markers and loop lane), Active Cues, and the mixer.
 import { html, useState, useEffect, useRef, cmd, edit, setCue, clock, db, cx, t, tn } from './lib.js';
 import * as Lanes from '../../core/audio/lanes.js';
+import { lentTempo } from '../../core/audio/tempo.js';
 import { bpmText, sectionAt, barsOf, barBeatAt, nearestBar, loopFromHere } from './Tempo.js';
 import { DialFace } from './Knob.js';
 import type { State, CueIndex, Cue, Reply, Command } from './lib.js';
+import type { VNode } from 'preact';
 import type { Marker, Envelope } from '../../core/show/types';
 import type { Pending } from './app.js';
 
@@ -23,10 +25,12 @@ const peaksCache = new Map<string, Peaks | null>();        // file -> { peaks, r
 export interface WaveformProps {
   file?: string; duration: number; position?: number | null; markers?: Marker[]; loops?: Span[]; active?: Sounding | null; from?: number; cutAt?: number;
   onSeek?: (t: number) => void; onLoop?: (g: Span) => void; onRegion?: (g: Span, fine: boolean) => void; small?: boolean; pin?: number | null; bars?: number[]; tall?: boolean; envelope?: Envelope | null;
+  /** what to do with the place marked: drawn beside it, on the waveform */
+  pinTools?: VNode | null;
 }
 
 /** A sound drawn as loudness (RMS) inside its peaks, with a cursor, markers and — above it — the loop lane. */
-export function Waveform({ file, duration, position, markers = [], loops = [], active, from = 0, cutAt, onSeek, onLoop, onRegion, small, pin = null, bars = [], tall, envelope = null }: WaveformProps) {
+export function Waveform({ file, duration, position, markers = [], loops = [], active, from = 0, cutAt, onSeek, onLoop, onRegion, small, pin = null, bars = [], tall, envelope = null, pinTools = null }: WaveformProps) {
   const canvas = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null);
   // a drag across the waveform (with onRegion): the stretch to go round, drawn as it is made; a click still seeks
   const [sweep, setSweep] = useState<{ x0: number; x1: number } | null>(null);
@@ -107,6 +111,7 @@ export function Waveform({ file, duration, position, markers = [], loops = [], a
       ${position != null && duration > 0 ? html`<div class="cursor" style=${`left:${pct(position)}`}></div>` : null}
       ${sweep && Math.abs(sweep.x1 - sweep.x0) >= 6 ? html`<div class="sweep" style=${`left:${Math.min(sweep.x0, sweep.x1)}px;width:${Math.abs(sweep.x1 - sweep.x0)}px`}></div>` : null}
       ${pin != null && duration > 0 ? html`<div class="pin" style=${`left:${pct(pin)}`}><span>${clock(pin)}</span></div>` : null}
+      ${pin != null && duration > 0 && pinTools ? html`<div class=${cx('pin-at', pin / duration > 0.6 && 'flip')} style=${`left:${pct(pin)}`}>${pinTools}</div>` : null}
       ${!data && file ? html`<div class="nothing" style="padding:0;position:absolute;inset:0;display:grid;place-items:center">${data === null ? t('No waveform for this file') : t('Reading the waveform…')}</div>` : null}
     </div>
   </div>`;
@@ -122,11 +127,17 @@ export function usePin(a: Sounding | null | undefined) {
 }
 /** A place marked on a playing track (`usePin`). */
 export type Pin = ReturnType<typeof usePin>;
-export function PinControls({ a, pin, on = null, went = null }: { a: Sounding; pin: Pin; on?: 'bar' | 'beat' | null; went?: ((r: Reply, name: string) => void) | null }) {
+export function PinControls({ a, pin, on = null, went = null, onWave = false }: { a: Sounding; pin: Pin; on?: 'bar' | 'beat' | null; went?: ((r: Reply, name: string) => void) | null; onWave?: boolean }) {
   if (pin.t == null) return null;
   // (`on` 'bar': the Playing strip's "on the bar" is ticked, so both leave on the track's next bar line)
   const go = (c: Extract<Command, { op: 'seek' | 'fadeto' }>) => cmd({ ...c, ...(on ? { on } : {}) }).then((r) => went && went(r, clock(pin.t!)));
   const skip = t('Skip'), fadeTo = t('Fade to'), clear = t('Clear');   // i18n: verbs, buttons: jump, or crossfade, to the place marked on a playing track; forget the mark
+  // (on the waveform, beside the mark: the next step after the click that placed it. A click here is not one on the waveform)
+  const mine = (e: Event) => e.stopPropagation();
+  if (onWave) return html`<span class="pin-tools" data-pin-tools onClick=${mine} onPointerDown=${mine}>
+    <button class="btn small primary" data-pin-skip onClick=${() => go({ op: 'seek', id: a.id, t: pin.t! })} title=${on ? t('Jump there on the next bar') : t('Jump there now')}>${skip} ▸</button>
+    <button class="btn small" data-pin-fade onClick=${() => go({ op: 'fadeto', id: a.id, t: pin.t!, secs: 1.5 })} title=${on ? t('Crossfade there over 1.5 s, on the next bar') : a.exact ? t('Crossfade there over 1.5 s') : t('Still reading the track: a jump for now')}>${fadeTo}</button>
+    <button class="btn small icon" onClick=${pin.clear} title=${clear}>×</button></span>`;
   return html`<span class="row-flex" style="gap:5px"><span class="chip mark">◆ ${clock(pin.t)}</span>
     <button class="btn small" data-pin-skip onClick=${() => go({ op: 'seek', id: a.id, t: pin.t! })} title=${on ? t('Jump there on the next bar') : t('Jump there now')}>${skip}</button>
     <button class="btn small" onClick=${() => go({ op: 'fadeto', id: a.id, t: pin.t!, secs: 1.5 })} title=${on ? t('Crossfade there over 1.5 s, on the next bar') : a.exact ? t('Crossfade there over 1.5 s') : t('Still reading the track: a jump for now')}>${fadeTo}</button>
@@ -142,7 +153,7 @@ const LOOP_BARS = [1, 2, 4, 8], LOOP_SECS = [2, 4, 8, 16];
  *  go (no region drawn first), skip or crossfade to a marker or to a place clicked on the waveform (on the bar, when
  *  that is ticked), mark where the track is. A sound with no tempo shows none of the bar tools, only the way to
  *  find one; the rest is behind More. */
-export function Playing({ s, byId, selected }: { s: State; byId: CueIndex; selected: Cue[] }) {
+export function Playing({ s, byId, selected, size = 'normal' }: { s: State; byId: CueIndex; selected: Cue[]; size?: string }) {
   const audio = s.engine.active.filter(isAudio);
   const sel = selected.length === 1 ? audio.find((a) => a.id === selected[0].id || a.parent === selected[0].id) : null;
   // the longest thing sounding is the bed the operator steers by
@@ -156,7 +167,12 @@ export function Playing({ s, byId, selected }: { s: State; byId: CueIndex; selec
   useEffect(() => () => clearTimeout(timer.current), []);
   if (!a) return null;
   const x = byId.get(a.id);
-  const cue: Partial<Cue> = x ? x.cue : {};
+  const own: Partial<Cue> = x ? x.cue : {};
+  // a track with no tempo of its own is played to the bars of a cue started beside it (its click, in its group),
+  // as the engine has them: the strip says whose bars they are
+  const lent = x && !own.tempo ? lentTempo(x.cue, x.parent) : null;
+  const cue: Partial<Cue> = lent ? { ...own, tempo: lent.tempo } : own;
+  const lender = lent ? lent.from.name || lent.from.number || t('the cue beside it') : '';
   const editMode = s.mode !== 'show';
   const sec = sectionAt(cue.tempo, a.elapsed);
   const beat = sec ? 60 / sec.bpm : 0;
@@ -189,26 +205,31 @@ export function Playing({ s, byId, selected }: { s: State; byId: CueIndex; selec
   const keepWord = t('Keep');                                         // i18n: verb, a button: keep this loop as one of the sound's regions
   const loopWord = t('Loop'), barsWord = t('bars');                   // i18n: "Loop [1] [2] [4] [8] bars": a label, buttons, a label; loop that many bars from here
   const hereWord = t('here');                                         // i18n: a button "+ here": a marker where the track is now
-  return html`<div class="playing">
+  // (Show mode: where the track is, how long is left and the bar are read from a step back, as the standby is; larger
+  // again with Appearance ▸ Large)
+  const left = a.total && !a.loop ? Math.max(0, (a.end || a.total) - a.elapsed) : null;
+  return html`<div class=${cx('playing', !editMode && 'show', size === 'large' && 'large')}>
     <div class="head">
       <span class=${cx('dot', a.paused ? 'standby' : 'go')}></span>
       <span class="name">${a.topNumber ? a.topNumber + ' · ' : ''}${a.name}</span>
       ${a.holding ? html`<span class="chip warn">⟳ ${HOLDING}</span>` : null}
       ${going && going.id === a.id ? html`<span class="chip" data-going>${going.text}</span>` : null}
       <span class="grow"></span>
+      ${lent ? html`<span class="dim" data-bars-from title=${t('This sound has no tempo of its own: its bars are those of {cue}, which plays beside it', { cue: lender })}>${t('Bars from {cue}', { cue: lender })}</span>` : null}
       ${bb ? html`<span class="t bb" data-barbeat title=${t('Bar {bar}, beat {beat} · {bpm} bpm', { bar: bb.bar, beat: bb.beat, bpm: bpmText(sec!.bpm) })}>${bb.bar}.${bb.beat}</span>` : null}
-      <span class="t">${clock(a.elapsed)} <span class="dim">/ ${a.total ? clock(a.total) : '—'}</span></span>
+      <span class="t" data-playing-time>${clock(a.elapsed)} <span class="dim">/ ${a.total ? clock(a.total) : '—'}</span></span>
+      ${!editMode && left != null ? html`<span class="t left" data-playing-left title=${t('Time left')}>−${clock(left)}</span>` : null}
       <button class="btn small" onClick=${() => cmd({ op: 'toggle', id: a.id })}>${a.paused ? resume : pause}</button>
       <button class="btn small" onClick=${() => cmd({ op: 'stop', id: a.id })}>${stop}</button>
     </div>
     <${Waveform} small file=${a.file} duration=${a.total} position=${a.elapsed} markers=${a.markers || []} loops=${lane} active=${a} from=${0} cutAt=${cue.cutAt} pin=${pin.t} envelope=${cue.envelope}
+      pinTools=${html`<${PinControls} a=${a} pin=${pin} on=${on} went=${went} onWave />`}
       bars=${barsOf(cue.tempo, a.total)} onSeek=${(t: number) => pin.place(on ? nearestBar(cue.tempo, t) : t)} onLoop=${(g: Span) => cmd({ op: 'loop', id: a.id, region: g, free: true })} onRegion=${a.stretched ? undefined : sweepLoop} />
     <div class="ptools" data-ptools>
       ${looping ? html`<button class="btn small standby" data-letgo onClick=${() => cmd({ op: 'hold', id: a.id })} title=${t('Plays this pass out (L)')}>${a.holding ? t('Let go') : t('Will hold · let go')}</button>${keep && editMode && x ? html`<button class="btn ghost small" data-keep-loop onClick=${keepIt} title=${t('Keep this stretch as one of the sound’s loop regions')}>${keepWord}</button>` : null}`
         : sec ? html`<span class="lbl">${loopWord}</span>${LOOP_BARS.map((n) => html`<button class="btn small" data-loop-bars=${n} disabled=${!!a.stretched} onClick=${() => loop(n * sec.bar, true)} title=${noLoop || tn(n, 'Loop {n} bar from here (L lets go)', 'Loop {n} bars from here (L lets go)')}>${n}</button>`)}<span class="lbl">${barsWord}</span>` : null}
       ${markers.length ? html`${looping || sec ? html`<span class="sep"></span>` : null}${markers.map((mk: Marker) => html`<button class="btn small" data-marker onClick=${(e: MouseEvent) => toMarker(mk, e.shiftKey)} title=${on ? t('Skip to {time} on the bar (⇧: crossfade)', { time: clock(mk.at) }) : t('Skip to {time} (⇧: crossfade)', { time: clock(mk.at) })}>${mk.name}</button>`)}` : null}
-      ${looping || sec || markers.length ? html`<span class="sep"></span>` : null}
-      <${PinControls} a=${a} pin=${pin} on=${on} went=${went} />
+      ${pin.t == null ? html`<span class="dim pin-hint">${t('Click the waveform to mark a place to skip to')}</span>` : null}
       <span class="grow"></span>
       ${!cue.tempo && cue.id && cue.file ? html`<button class="btn ghost small" data-find-tempo-here disabled=${finding || !editMode} onClick=${findTempo} title=${editMode ? t('Listen for this sound’s beat') : t('Show mode: switch to Edit to find it')}>${finding ? t('Listening…') : t('Find the tempo')}</button>` : null}
       <button class=${cx('btn ghost small', more && 'on')} data-more onClick=${() => setMore(!more)}>${t('More')} ${more ? '▴' : '▾'}</button>
@@ -229,14 +250,14 @@ export function Playing({ s, byId, selected }: { s: State; byId: CueIndex; selec
 export const toPos = (d: number) => (d <= -60 ? 0 : Math.pow((Math.max(-60, Math.min(12, d)) + 60) / 72, 2.2));
 export const toDb = (p: number) => (p <= 0.001 ? -60 : Math.round((Math.pow(p, 1 / 2.2) * 72 - 60) * 2) / 2);
 
-function Fader({ value, peaks, onLive, onCommit }: { value: number; peaks: number | number[]; onLive: (d: number) => void; onCommit: (d: number) => void }) {
+function Fader({ value, peaks, onLive, onCommit, locked = false }: { value: number; peaks: number | number[]; onLive: (d: number) => void; onCommit: (d: number) => void; locked?: boolean }) {
   const [drag, setDrag] = useState<number | null>(null);
   const shown = drag !== null ? drag : value;
   const two = Array.isArray(peaks);
-  return html`<div class="fader" onDblClick=${() => { onLive(0); onCommit(0); }} title=${t('Double-click: 0 dB')}>
+  return html`<div class=${cx('fader', locked && 'locked')} onDblClick=${locked ? null : () => { onLive(0); onCommit(0); }} title=${locked ? t('Show mode: the mixer is locked') : t('Double-click: 0 dB')}>
     ${(two ? peaks : [peaks]).map((p: number | undefined, i: number) => html`<div class=${cx('meter', two && 'two', i === 1 && 'b')}><i style=${`width:${toPos(p ?? -60) * 100}%`}></i></div>`)}
     <div class="zero" style=${`left:${toPos(0) * 100}%`}></div>
-    <input type="range" min="0" max="1" step="0.001" value=${toPos(shown)}
+    <input type="range" min="0" max="1" step="0.001" value=${toPos(shown)} disabled=${locked}
       onInput=${(e: Event) => { const d = toDb(Number((e.target as HTMLInputElement).value)); setDrag(d); onLive(d); }}
       onChange=${(e: Event) => { const d = toDb(Number((e.target as HTMLInputElement).value)); setDrag(null); onCommit(d); }} />
   </div>`;
@@ -252,7 +273,7 @@ export function Was({ was, onBack }: { was: unknown; onBack?: (() => void) | nul
  *  double-click to type a level; ⌥-click sends it home (0 dB). It takes the keyboard too (Tab to it): the arrows
  *  step it by 1 dB (Shift: 0.5), Enter types a level. The move is heard as it is made, and is
  *  pending until the show is saved. */
-function Knob({ name, value, peak, was, onLive, onCommit, onBack }: { name: string; value: number; peak?: number; was: unknown; onLive: (d: number) => void; onCommit: (d: number) => void; onBack?: () => void }) {
+function Knob({ name, value, peak, was, onLive, onCommit, onBack, locked = false }: { name: string; value: number; peak?: number; was: unknown; onLive: (d: number) => void; onCommit: (d: number) => void; onBack?: () => void; locked?: boolean }) {
   const [drag, setDrag] = useState<number | null>(null);
   const [typing, setTyping] = useState(false);
   const start = useRef<{ y: number; v: number } | null>(null), wheelTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), live = useRef(value), dial = useRef<HTMLSpanElement>(null);
@@ -282,6 +303,13 @@ function Knob({ name, value, peak, was, onLive, onCommit, onBack }: { name: stri
     setTimeout(() => { const d = dial.current && dial.current.querySelector('svg'); if (d) d.focus(); }, 0);
   };
   // the dial: −60 dB at 7 o'clock round to +12 dB at 5 o'clock; the arc from 0 dB shows a cut or a boost at a glance
+  // (Show mode: drawn, metered and read, and nothing moves it; a Mix cue still does)
+  if (locked) return html`<div class=${cx('knob locked', was !== undefined && 'pending')}>
+    <div class="kname">${name}<${Was} was=${was} /></div>
+    <div class="kbody"><span class="kwrap"><${DialFace} pos=${toPos(value)} origin=${toPos(0)} peak=${toPos(peak ?? -60)} title=${t('Show mode: the mixer is locked')}
+      role="slider" aria-label=${t('{name} level', { name })} aria-valuemin="-60" aria-valuemax="12" aria-valuenow=${value} aria-disabled="true" /></span></div>
+    <div class="kval-text">${db(value, false)}</div>
+  </div>`;
   return html`<div class=${cx('knob', was !== undefined && 'pending')}>
     <div class="kname">${name}<${Was} was=${was} onBack=${onBack} /></div>
     <div class="kbody">
@@ -312,6 +340,10 @@ export function Sidebar({ s, byId, openSettings, openMonitor, pending, resident 
   const DUCK = t('DUCK'), LIMIT = t('LIMIT');                  // i18n: short, in capitals: lamps lit while a bus is ducked, while the limiter works
   const defaultsWord = t('Defaults');                          // i18n: a button: every mixer level back to 0 dB
   const rec = t('Rec');                                        // i18n: short: a button, record the outputs
+  // Show mode: the mixer is locked as editing is (the levels are drawn and metered; Panic and the cues still move them)
+  // (Rec is not part of it: recording what the house hears never changes it, and a show is often recorded from Show mode)
+  const locked = s.mode === 'show';
+  const lockedWhy = t('Show mode: the mixer is locked');
   return html`<div class="side">
     <div class="tabs"><button class=${cx('on', !e.active.length && 'idle')} data-active-head>${e.active.length ? t('Active cues · {n}', { n: e.active.length }) : t('Nothing playing')}</button></div>
     <div class="side-body" style="display:flex;flex-direction:column">
@@ -338,20 +370,21 @@ export function Sidebar({ s, byId, openSettings, openMonitor, pending, resident 
         ${s.sent.length ? null : html`<div class="sent dim">${t('Nothing sent yet.')}</div>`}
         ${s.sent.slice(-4).map((x) => html`<div class=${cx('sent', !x.ok && 'bad')} title=${x.why || x.to}>${x.ok ? '→' : '✕'} ${x.message}${x.to ? `  (${x.to})` : ''}</div>`)}</div>`}
 
-      <div class="section" data-mixer style="border-top:1px solid var(--line);border-bottom:0">
+      <div class=${cx('section', locked && 'mixer-locked')} data-mixer data-mixer-locked=${locked ? 'true' : null} style="border-top:1px solid var(--line);border-bottom:0">
         <h4>${t('Mixer')} <span class="grow"></span>${m.duckOn ? html`<span class=${cx('limit', m.ducking && 'on')} title=${m.ducking && (m.ducked || []).length ? t('Ducked under a voice: {buses}', { buses: m.buses.filter((b) => m.ducked.includes(b.id)).map((b) => b.name).join(', ') }) : t('Lit while a bus is ducked')}>${DUCK}</span>` : null}<span class=${cx('limit', m.limiting && 'on')} title=${t('The limiter is working')}>${LIMIT}</span>
-          <button class="btn ghost small" style="font-size:11px" title=${t('All levels to 0 dB (not kept until you save)')} onClick=${() => { for (const b of m.buses) cmd({ op: 'bus', name: b.id, db: 0 }); cmd({ op: 'master', db: 0 }); edit([...m.buses.map((b, i) => ({ op: 'show.set' as const, path: `settings.audio.buses.${i}.db`, value: 0 })), { op: 'show.set' as const, path: 'settings.audio.masterDb', value: 0 }], 'mixer defaults'); }}>${defaultsWord}</button>
+          ${locked ? html`<span class="lock-word" title=${lockedWhy}>${t('locked')}</span>` : null}
+          <button class="btn ghost small" style="font-size:11px" disabled=${locked} title=${locked ? lockedWhy : t('All levels to 0 dB (not kept until you save)')} onClick=${() => { for (const b of m.buses) cmd({ op: 'bus', name: b.id, db: 0 }); cmd({ op: 'master', db: 0 }); edit([...m.buses.map((b, i) => ({ op: 'show.set' as const, path: `settings.audio.buses.${i}.db`, value: 0 })), { op: 'show.set' as const, path: 'settings.audio.masterDb', value: 0 }], 'mixer defaults'); }}>${defaultsWord}</button>
           <button class=${cx('btn ghost small', m.recording && 'on')} style="font-size:11px" title=${m.recording ? t('Recording to {file}. Click to stop.', { file: `recordings/${m.recording.file}` }) : t('Record the main outputs to the show folder')} onClick=${() => cmd({ op: 'record' })}>${m.recording ? `● ${clock(m.recording.secs, 0)}` : `● ${rec}`}</button>
           <button class="btn ghost small icon" onClick=${() => openSettings('audio')} title=${t('Buses and output')}>⚙</button></h4>
         <div class="knobs">${m.buses.map((b, i) => html`<${Knob} key=${b.id} name=${(b.live !== undefined ? t('{name} ·mix', { name: b.name }) : b.name) + (b.out! > 1 ? ` ${b.noOutput ? '✕' : '›'}${b.out}–${b.out! + 1}` : '')} value=${b.live !== undefined ? b.live : b.db} peak=${b.peak} was=${pending.paths.get(`settings.audio.buses.${i}.db`)}
           onLive=${(d: number) => cmd({ op: 'bus', name: b.id, db: d })} onCommit=${(d: number) => cmd({ op: 'bus', name: b.id, db: d, commit: true })}
-          onBack=${() => cmd({ op: 'unset', path: `settings.audio.buses.${i}.db` })} />`)}</div>
+          onBack=${() => cmd({ op: 'unset', path: `settings.audio.buses.${i}.db` })} locked=${locked} />`)}</div>
         ${m.fallback ? html`<div class="sent bad" title=${t('Settings ▸ Audio')}>✕ ${t('{name} is gone: on the default output', { name: m.fallback.label })}</div>` : null}
         ${m.monitor && m.monitor.on && !m.monitor.live ? html`<div class="sent bad" title=${t('Settings ▸ Audio')}>✕ ${t('Monitor feed: this device has no output {n}', { n: m.monitor.out })}</div>` : null}
         ${m.buses.filter((b) => b.noOutput).map((b) => html`<div class="sent bad" title=${t('Settings ▸ Audio')}>✕ ${t('{name}: no outputs {from}–{to}; silent', { name: b.name, from: b.out!, to: b.out! + 1 })}</div>`)}
         ${((s.routing || {}).lost || []).map((w) => html`<div class="sent bad" title=${t('Settings ▸ Audio')}>✕ ${w}</div>`)}
-        <div class="strip master"><span class="nm">${t('Master')}<${Was} was=${pending.paths.get('settings.audio.masterDb')} onBack=${() => cmd({ op: 'unset', path: 'settings.audio.masterDb' })} /></span>
-          <${Fader} value=${m.masterDb} peaks=${[lv[0] ? lv[0].rms : -60, lv[1] ? lv[1].rms : -60]} onLive=${(d: number) => cmd({ op: 'master', db: d })} onCommit=${(d: number) => cmd({ op: 'master', db: d, commit: true })} />
+        <div class="strip master"><span class="nm">${t('Master')}<${Was} was=${pending.paths.get('settings.audio.masterDb')} onBack=${locked ? null : () => cmd({ op: 'unset', path: 'settings.audio.masterDb' })} /></span>
+          <${Fader} value=${m.masterDb} peaks=${[lv[0] ? lv[0].rms : -60, lv[1] ? lv[1].rms : -60]} locked=${locked} onLive=${(d: number) => cmd({ op: 'master', db: d })} onCommit=${(d: number) => cmd({ op: 'master', db: d, commit: true })} />
           <span class="val">${db(m.masterDb, false)}</span></div>
       </div>
     </div>

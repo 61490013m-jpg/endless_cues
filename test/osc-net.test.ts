@@ -408,7 +408,7 @@ test('OSC control: loading a cue that is not standing by, one cue’s reset and 
   const old = fakeHost(s.doc), r = remote(old);
   r.say('/playhead/1');
   assert.equal(r.say('/cue/1/loadAt 3').ret, 'done', 'the cue standing by loads as before');
-  assert.deepEqual(old.cmds.at(-1), { op: 'load', secs: 3, from: 'osc' });
+  assert.deepEqual(old.cmds.at(-1), { op: 'load', secs: 3, from: 'osc', sender: '10.0.0.9:5000' });
   const n = old.cmds.length;
   assert.match(r.say('/cue/2/loadAt 3').reply.data, /only the cue standing by can be loaded/);
   assert.match(r.say('/cue/2/load').reply.data, /only the cue standing by/);
@@ -419,13 +419,13 @@ test('OSC control: loading a cue that is not standing by, one cue’s reset and 
   const host = fakeHost(s.doc, ['load-id', 'reset-id', 'playhead-none']), q = remote(host);
   q.say('/playhead/1');
   q.say('/cue/2/loadAt 0 1 30');
-  assert.deepEqual(host.cmds.at(-1), { op: 'load', id: s.id('b'), secs: 90, from: 'osc' });
+  assert.deepEqual(host.cmds.at(-1), { op: 'load', id: s.id('b'), secs: 90, from: 'osc', sender: '10.0.0.9:5000' });
   q.say('/cue/10.1/load');
-  assert.deepEqual(host.cmds.at(-1), { op: 'load', id: s.id('g1'), secs: 0, from: 'osc' });
+  assert.deepEqual(host.cmds.at(-1), { op: 'load', id: s.id('g1'), secs: 0, from: 'osc', sender: '10.0.0.9:5000' });
   q.say('/cue/2/reset');
   assert.deepEqual(host.resets, [s.id('b')]);
   q.say('/playhead/none');
-  assert.deepEqual(host.cmds.at(-1), { op: 'playhead', id: null, from: 'osc' });
+  assert.deepEqual(host.cmds.at(-1), { op: 'playhead', id: null, from: 'osc', sender: '10.0.0.9:5000' });
   assert.equal(host.engine.playhead, null);
   // the playhead's other places
   assert.match(q.say('/playhead/active').reply.data, /no cue is running/);
@@ -517,13 +517,13 @@ test('an OSC message set to a show command: by address, by pattern, and only wit
 
 // ── the web remote ────────────────────────────────────────────────────────
 
-test('the web remote: a level per bus and Load to Time, as clean host commands; off with the switch', async () => {
+test('the web remote: a level per bus and Load to Time, as clean host commands, only with the switch on', async () => {
   const port = await freePort();
   const cmds: HostCommand[] = [];
   const snapshot = () => ({ show: { title: 'T' }, rows: [], engine: { listName: 'Main', playhead: 'c1', live: [], paused: [], disarmed: [], active: [], loaded: { id: 'c1', at: 90 } },
     mixer: { masterDb: -3, buses: [{ id: 'music', name: 'Music', db: -6, peak: -20 }] } });
-  const m = webRemote.create({ log() {}, changed() {}, host: { cmd: (c: HostCommand) => { cmds.push(c); return { ok: true }; }, snapshot } } as unknown as ModuleContext);
-  m.start({ port, key: 'k', control: true });
+  const m = webRemote.create({ log() {}, changed() {}, host: { cmd: (c: HostCommand) => { cmds.push(c); return { ok: true }; }, snapshot, remoteKey: () => 'k' } } as unknown as ModuleContext);
+  m.start({ port, control: true, levels: true });
   await sleep(40);
   const post = async (c: Record<string, unknown>) => (await fetch(`http://127.0.0.1:${port}/cmd?k=k`, { method: 'POST', body: JSON.stringify(c) })).status;
   const view = async () => { const res = await fetch(`http://127.0.0.1:${port}/events?k=k`); const reader = res.body!.getReader(); const { value } = await reader.read(); reader.cancel(); return JSON.parse(Buffer.from(value!).toString().replace(/^data: /, '')); };
@@ -537,13 +537,13 @@ test('the web remote: a level per bus and Load to Time, as clean host commands; 
   assert.equal(await post({ op: 'load' }), 403);
   assert.match(await (await fetch(`http://127.0.0.1:${port}/?k=k`)).text(), /Load to time/);
   m.stop();
-  m.start({ port, key: 'k', control: true, levels: false });
+  m.start({ port, control: true });
   await sleep(40);
   assert.equal((await view()).mix, null);
   assert.equal(await post({ op: 'bus', name: 'music', db: -12 }), 403);
   assert.equal(await post({ op: 'go' }), 200);
   m.stop();
-  m.start({ port, key: 'k', control: false });
+  m.start({ port, control: false });
   await sleep(40);
   assert.equal(await post({ op: 'master', db: 0 }), 403, 'a view only: nothing at all');
   // a phone left on the page when the remote is switched off: its connection is closed with the server, which would
@@ -556,7 +556,7 @@ test('the web remote: a level per bus and Load to Time, as clean host commands; 
   assert.equal(ended, true, 'the open page’s connection ended when the remote stopped');
   await assert.rejects(fetch(`http://127.0.0.1:${port}/?k=k`), 'and nothing answers on its port');
   // …and started again at once on the same port, it serves
-  m.start({ port, key: 'k', control: true });
+  m.start({ port, control: true });
   await sleep(450);
   assert.equal(await post({ op: 'go' }), 200);
   m.stop();
@@ -622,4 +622,82 @@ test('OSC control is no UDP reflector: a sender that has not connected gets no a
   const n = sent.length;
   m.onOsc({ address: '/cueLists', args: [] }, forged, send);
   assert.equal(sent.length, n + 1, 'a second later it is answered again');
+});
+
+test('the monitor: a message nothing acted on says why when a listener knows, and each line has its argument types', async () => {
+  const port = await freePort();
+  const hub = createHub();
+  hub.configure({ patches: [], inputPort: port, listen: true });
+  hub.onMessage((msg) => (msg.address === '/cue/99/start' ? 'no cue numbered 99' : false));
+  hub.onMessage(() => false);
+  const c = dgram.createSocket('udp4');
+  await sleep(30);
+  c.send(osc.encode('/cue/99/start'), port, '127.0.0.1');
+  c.send(osc.encode('/x', [{ type: 'i', value: 1 }, { type: 'f', value: 1 }, { type: 's', value: 'a' }]), port, '127.0.0.1');
+  assert.ok(await until(() => hub.monitor().length === 2));
+  const [a, b] = hub.monitor();
+  assert.equal(a.unused, true);
+  assert.equal(a.why, 'no cue numbered 99');
+  assert.equal(b.types, 'ifs');
+  assert.equal(b.text, '/x 1 1.0 a');
+  hub.close(); c.close();
+});
+
+test('OSC control says why a message did nothing: no such cue, a disarmed cue, a passcode level, Show mode', () => {
+  const { doc } = build([{ op: 'cue.add', ref: 'a', cue: { type: 'memo', number: '1', name: 'one' } }, { op: 'cue.add', ref: 'b', cue: { type: 'memo', number: '2', name: 'two', armed: false } }]);
+  const host = fakeHost(doc);
+  let listener: ((msg: OscMessage, from: HubFrom, reply: HubReply) => unknown) | null = null;
+  const fakeNet = { onMessage: (fn: typeof listener) => { listener = fn; return () => {}; }, onGone: () => () => {}, status: () => ({ input: { listening: true, port: 53000 } }) };
+  const m = oscControl.create({ log: () => {}, changed: () => {}, host: host as unknown as HostApi, net: fakeNet as unknown as ModuleContext['net'] });
+  m.start({});
+  const say = (text: string) => { const p = osc.parseText(text); return listener!(osc.decode(osc.encode(p.address, p.args))!, { address: '127.0.0.1', port: 61197 }, () => {}); };
+  assert.equal(say('/cue/99/start'), 'no cue numbered 99');
+  assert.equal(say('/cue/1/start'), true);
+  assert.match(String(say('/cue/2/start')), /cue 2 is disarmed/);
+  assert.equal(say('/sensor/door 1'), false, 'not ours: left for a trigger');
+  const started = host.cmds.filter((x) => x.op === 'start');
+  assert.equal(started[0].sender, '127.0.0.1:61197', 'the show log is told who sent it');
+  m.stop();
+  m.start({ passcodes: [{ code: '1234', view: true, control: true, edit: false }] });
+  assert.match(String(say('/cue/1/start')), /needs|not allowed/);
+});
+
+test('a send to a port where nothing listens is marked failed when the system says so; plain UDP otherwise says it cannot know', async () => {
+  const empty = await freePort();               // nothing listens here
+  const ear = await udpListener();
+  const hub = createHub();
+  const failed: string[] = [];
+  hub.onFailed((e) => failed.push(`${e.cue}: ${e.why}`));
+  hub.configure({ patches: [{ id: 'dead', name: 'Dead', host: '127.0.0.1', port: empty, protocol: 'udp' }, { id: 'live', name: 'Live', host: '127.0.0.1', port: ear.port, protocol: 'udp' }] });
+  const bad = hub.send('dead', '/eos/cue/1/12/fire', { cue: 'q12' });
+  assert.equal(bad.ok, true, 'it went: nothing is known yet');
+  assert.ok(await until(() => bad.ok === false), 'then the system says nothing is there');
+  assert.match(bad.why!, /nothing is listening at 127\.0\.0\.1:\d+/);
+  assert.deepEqual(failed, [`q12: ${bad.why}`]);
+  assert.equal(hub.status().patches.dead.state, 'error');
+  const good = hub.send('live', '/composition/layers/1/clips/2/connect 1');
+  assert.ok(await until(() => ear.got.length === 1));
+  await sleep(80);
+  assert.equal(good.ok, true);
+  assert.equal(good.note, 'no way to know it arrived', 'plain UDP to something that never answers: said plainly');
+  assert.equal(good.types, 'i');
+  // a device that answers: no such note
+  ear.sock.send(osc.encode('/ack'), ear.got[0].from.port, '127.0.0.1');
+  await sleep(60);
+  assert.equal(hub.send('live', '/again').note, undefined, 'it was heard from just now');
+  hub.close(); ear.close();
+});
+
+test('the monitor keeps a device’s asks, answers and heartbeats apart, for its switch', () => {
+  const hub = createHub({ dryRun: true });
+  hub.configure({ devices: [{ id: 'desk', name: 'Desk', host: '127.0.0.1', port: 8000, protocol: 'udp', alive: { how: 'ask', send: '/eos/ping', reply: '/eos/out/ping', every: 2 }, isDevice: true }] });
+  hub.send('desk', '/eos/ping', { quiet: true, ask: true });
+  hub.pretendHeard('desk', '/eos/out/ping');
+  hub.pretendHeard('desk', '/eos/out/ping');
+  hub.send('desk', '/eos/cue/1/1/fire');
+  assert.deepEqual(hub.monitor().map((e) => e.text), ['/eos/out/ping', '/eos/cue/1/1/fire'], 'the first answer after a silence, and the commands');
+  const all = hub.monitor(0, true);
+  assert.deepEqual(all.map((e) => [e.text, !!e.beat]), [['/eos/ping', true], ['/eos/out/ping', false], ['/eos/out/ping', true], ['/eos/cue/1/1/fire', false]]);
+  hub.clearMonitor();
+  assert.equal(hub.monitor(0, true).length, 0);
 });

@@ -48,6 +48,8 @@ export interface AppConfig extends UpdateConfig {
   /** outputs held back for a rehearsal: { osc, midi, timecode, dmx } */
   overrides?: Record<string, boolean>;
   remoteSalt?: string;
+  /** a web remote's key for a show (by the show's id), as an older app had written it into the show: kept here so the address on a tablet still works */
+  remoteKeys?: Record<string, string>;
   /** which show folders are this computer's own (core/show/trust.ts) */
   shows?: Record<string, string>;
   assistant?: AssistantSettings;
@@ -80,7 +82,7 @@ type AssistantChange = Partial<Omit<AssistantSettings, 'secrets' | 'models' | 'p
 export interface CueMenuItem { id?: string; label?: string; sep?: boolean; enabled?: boolean; checked?: boolean; submenu?: CueMenuItem[] }
 /** What only the app shell can do (`window.ec.app`): file dialogs, opening shows, this computer's settings. */
 export type AppCommand =
-  | { op: 'open' | 'new' | 'demo' | 'relink' | 'save-as' | 'recent' | 'reveal' | 'log' | 'issue' | 'issue-dismiss' | 'log-reveal' | 'backups-reveal' | 'pick-picture' }
+  | { op: 'open' | 'new' | 'demo' | 'relink' | 'save-as' | 'recent' | 'reveal' | 'log' | 'issue' | 'issue-dismiss' | 'log-reveal' | 'backups-reveal' | 'pick-picture' | 'choose-script' }
   | { op: 'cloud-sign-in' | 'cloud-cancel' | 'cloud-sign-out' | 'cloud-usage' }
   | { op: 'open-path'; path: string }
   | { op: 'import-qlab' | 'start-in-folder' | 'template-save' | 'template-new' | 'settings-export' | 'settings-import' | 'playlog-export'; path?: string }
@@ -123,6 +125,8 @@ export interface AppInfo {
   // (a test window has only the built-in helper: no more than provider and providers)
   assistant: Pick<ReturnType<typeof assistantInfo>, 'provider' | 'providers'> & Partial<ReturnType<typeof assistantInfo>>;
   updates: ReturnType<Updates['settings']> | null;
+  /** the `ec` command line and the MCP server, as they are run on this computer (Help ▸ The Command Line) */
+  cli: { ec: string; mcp: ReturnType<typeof import('../../core/assistant/guide').commandLines> } | null;
 }
 type Chain = typeof import('../../core/audio/chain');
 type Kinds = typeof import('../../core/audio/kinds');
@@ -312,6 +316,7 @@ async function cloudUsage() {
 
 // ── the door for coding agents (Claude Code, Codex): bin/ec-mcp.ts talks to the app through this ──────────
 const MCP_SCRIPT = path.join(__dirname, '../../bin/ec-mcp.js');
+const EC_SCRIPT = path.join(__dirname, '../../bin/ec.js');
 let bridge: ReturnType<typeof createBridge> | null = null;
 /** How an agent this app starts reaches our tools: this same program, run as plain Node, running the MCP server. */
 // (a driven session that may use the network has a door of its own, in its own settings folder: a real model can then be tried in it without touching the door of an app a person has open)
@@ -340,8 +345,10 @@ let quitAskedAt = 0;
 let quitting = false;               // a quit that nothing has refused is under way: windows may close
 
 function createWindow() {
+  // (a driven session, bin/ec-user.ts, may ask for another size with EC_WINDOW=1000x700, to see the layout narrower)
+  const asked = DRIVE && /^(\d{3,4})x(\d{3,4})$/.exec(process.env.EC_WINDOW || '');
   win = new BrowserWindow({
-    width: 1480, height: 940, minWidth: 980, minHeight: 620,
+    width: asked ? Number(asked[1]) : 1480, height: asked ? Number(asked[2]) : 940, minWidth: 980, minHeight: 620,
     show: false,
     backgroundColor: '#0d0907',
     // macOS: the window's own buttons sit in our title bar. Windows and Linux keep their native frame and menu bar.
@@ -457,6 +464,8 @@ async function startInFolder(dir?: string): Promise<HostResult> {
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return { error: t('That is not a folder.') };
   const folder = dir;
   const r = await replaceWith(() => openShow(folder));
+  // (said once, where it is seen: the folder itself is the show from now on, and what it keeps is written into it)
+  if (r.ok && host.document.made) host.notice(t('“{folder}” is the show now: show.json, its versions and logs are kept in this folder, beside your sounds. Nothing was moved.', { folder: path.basename(folder) }), 12000);
   // a folder with no cues yet: the assistant's drawer says what is in it and offers the first step (it does nothing until pressed)
   if (r.ok && win && !win.isDestroyed() && host.document.doc.lists.every((l) => !l.cues.length)) win.webContents.send('ec-menu', 'assistant-open');
   return r;
@@ -474,6 +483,16 @@ function importQlabFile(file: string) {
     host.openImported(doc, report);
     return { ok: true, report };
   } catch (err) { log(`[show] could not import ${file}: ${(err as Error).stack || err}`); dialog.showErrorBox(t('Could not import the workspace'), `${file}\n\n${(err as Error).message}`); return { error: (err as Error).message }; }
+}
+/** The show's script (settings.rig.script): a text file in the show folder whose "@cue 12" marks the app reads. */
+async function chooseScript() {
+  const dir = host.document.showDir;
+  if (!dir) return { error: t('Save the show to a folder first: the script is a file in it.') };
+  const r = await dialog.showOpenDialog(win!, { title: t('The show’s script'), defaultPath: dir, properties: ['openFile'], filters: [{ name: t('Text'), extensions: ['md', 'txt', 'markdown', 'fountain', 'docx'] }] });
+  if (r.canceled || !r.filePaths[0]) return { canceled: true };
+  const rel = path.relative(dir, r.filePaths[0]);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) { const why = t('The script must be in the show folder. Put it there, then choose it.'); dialog.showMessageBox(win!, { type: 'info', message: why }); return { error: why }; }
+  return host.cmd({ op: 'edit', ops: [{ op: 'show.set', path: 'settings.rig.script', value: rel.split(path.sep).join('/') }], label: 'script' });
 }
 async function pickQlab() {
   const r = await dialog.showOpenDialog(win!, { title: t('Import a QLab workspace'), properties: ['openFile'], filters: [{ name: t('QLab 4 or 5 workspace'), extensions: ['qlab5', 'qlab5backup', 'qlab4', 'qlab4backup'] }] });
@@ -593,6 +612,7 @@ function buildMenu() {
       { label: t('Open the Demo Show'), click: openDemo },
       { label: t('New Show from Template'), submenu: [...kept.map((tp) => ({ label: tp.name, click: () => newFromTemplate(tp.file) })), ...(kept.length ? [{ type: 'separator' }] satisfies Item[] : []), { label: t('Choose a Template File…'), click: () => newFromTemplate() }] },
       { label: t('Import a QLab Workspace…'), click: () => pickQlab() },
+      { label: t('Import Report…'), click: () => { const r = host.cmd({ op: 'import-report' }); if (r && 'error' in r && r.error) dialog.showMessageBox(win!, { type: 'info', message: String(r.error) }); } },
       { label: t('Start from a Folder…'), click: () => startInFolder().then((r) => r && r.error && dialog.showErrorBox(t('Start from a folder'), r.error)) },
       { type: 'separator' },
       { label: t('Save'), accelerator: KEY('save'), click: send('save-version') },      // i18n: verb, a menu item
@@ -658,6 +678,7 @@ function buildMenu() {
     ] },
     { role: 'help', submenu: [
       { label: t('Keyboard Shortcuts'), click: send('help-keys') },
+      { label: t('The Command Line (ec)…'), click: send('help-cli') },
       { label: t('Manual (endlesscues.com)'), click: () => { if (!TEST) shell.openExternal('https://endlesscues.com/docs/'); } },
       // (no key: there is no conventional one, and a key pressed by accident would take a picture of the show)
       { label: t('Report a Problem…'), click: send('report') },
@@ -684,7 +705,7 @@ app.whenReady().then(async () => {
 
   assistant = createAssistant({ config: TEST ? { provider: 'demo' } : assistantConfig(), log: (l) => log(`[assistant] ${l}`), changed: () => host && host.cmd({ op: 'state' }) });
   if (!TEST && (config.assistant || {}).cloudEmail) assistant.setAccount({ email: config.assistant!.cloudEmail });
-  host = createHost({ BrowserWindow, ipcMain, getConfig: () => config, saveConfig: (c) => { if (!SMOKE) { saveConfig(c); if ('recent' in c || 'overrides' in c) buildMenu(); } }, log, smoke: TEST, net: DRIVE_NET, devices: DRIVE_DEVICES, assistant, trash: (p) => shell.trashItem(p), screen, userDir: app.getPath('userData'),
+  host = createHost({ BrowserWindow, ipcMain, ask: (o) => ask(o), getConfig: () => config, saveConfig: (c) => { if (!SMOKE) { saveConfig(c); if ('recent' in c || 'overrides' in c) buildMenu(); } }, log, smoke: TEST, net: DRIVE_NET, devices: DRIVE_DEVICES, assistant, trash: (p) => shell.trashItem(p), screen, userDir: app.getPath('userData'),
     // the native audio engine's program, used only once this computer chooses it (Settings ▸ Audio ▸ Audio engine)
     nativeBinary: binaryPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, root: path.join(__dirname, '..', '..') }) });
 
@@ -706,8 +727,10 @@ app.whenReady().then(async () => {
     fixtures: TEST,
     theme: THEMES.includes(config.theme!) ? config.theme! : 'lab', themes: THEMES,
     language: { code: language(), chosen: config.language || '', languages: LANGUAGES },
-    assistant: TEST ? { provider: 'demo', providers: {} } : assistantInfo(),
-    updates: updates ? updates.settings() : null }));
+    // (a test window: the provider chosen in it, held in memory, so its drop-down shows what was chosen)
+    assistant: TEST ? { provider: (assistant && assistant.config.provider) || 'demo', providers: Object.fromEntries(Object.entries(COMPATIBLE).map(([k, v]) => [k, { label: v.label, baseURL: v.baseURL, env: v.env, needsKey: v.needsKey }])) } : assistantInfo(),
+    updates: updates ? updates.settings() : null,
+    cli: (() => { try { const g = require('../../core/assistant/guide') as typeof import('../../core/assistant/guide'); const run = g.runner({ dir: __dirname }); return { ec: g.commandLines(EC_SCRIPT, run).shell, mcp: g.commandLines(MCP_SCRIPT, run) }; } catch { return null; } })() }));
   ipcMain.handle('ec-cmd', (_e, c: HostCommand) => host.cmd(c));
   // a word from one of this show's windows to the others (the selection, for an inspector in a window of its own)
   ipcMain.on('ec-relay', (e, m: Relay) => { for (const w of everyWindow()) if (w.webContents !== e.sender) w.webContents.send('ec-relay', m); });
@@ -762,6 +785,7 @@ app.whenReady().then(async () => {
       }
       case 'recent': return { recent: (config.recent || []).filter((p) => fs.existsSync(path.join(p, 'show.json'))).map((p) => ({ path: p, name: path.basename(p).replace(/\.ecshow$/i, '') })) };
       case 'reveal': if (host.document.showDir && !TEST) shell.showItemInFolder(path.join(host.document.showDir, 'show.json')); return { ok: true };
+      case 'choose-script': return chooseScript();
       case 'log': return { lines: logLines.slice(-300) };
       case 'issue': return { issue: issues.latest() };
       case 'issue-dismiss': issues.dismiss(); return { ok: true };
@@ -856,6 +880,7 @@ async function askToSave() {
   if (untitled) { const x = await saveShowAs(); if (x && x.error) tell(t('The show was not saved'), x.error); return !!(x && x.ok); }
   // a save that failed (a full disk, a drive that has gone) is never taken for a save: the show stays open, and says why
   const x = host.cmd({ op: 'save' });
+  if (x && x.canceled) return false;      // (show.json changed outside the app, and the person chose not to save over it yet)
   if (x && x.error) { log(`[show] the save failed: ${x.error}`); tell(t('The show was not saved'), t('{error}\n\nNothing has been lost: the show is still open with its changes. Save As puts it somewhere else.', { error: x.error })); return false; }
   return true;
 }

@@ -1,6 +1,6 @@
 // Endless Cues — the window. A view of the show host (app/main/host.ts): it sends commands and draws the state it is pushed.
 import { html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, ec, cmd, edit, setCue, setErrorHandler, clock, cx, typingIn, mod, keys, flatten, sectionsIn, indexCues, parseTime, comboOf, keymapOf, defaultKeyOf, DEFAULT_COMBOS, nextNumber, t, tn, inSentence } from './lib.js';
-import { CueList, ProposalBar, NEXT_CONTINUE, HAS_DURATION, listScroll } from './CueList.js';
+import { CueList, ProposalBar, OutsideBar, NEXT_CONTINUE, HAS_DURATION, listScroll } from './CueList.js';
 import { SectionStrip, foldAll } from './Sections.js';
 import { Inspector } from './Inspector.js';
 import { Sidebar, Playing } from './Sidebar.js';
@@ -41,7 +41,7 @@ type Select = (ids: string[], opts?: { playhead?: boolean }) => void;
 /** Invented Rig states a test run lays over what the host pushes (Rig.ts `layFixture`). */
 type Fixture = NonNullable<Parameters<typeof layFixture>[1]>;
 /** What came across from a QLab workspace (host.ts `snapshot`: imported). */
-interface ImportSummary { title: string; qlabVersion?: string; counts: { cues: number; lists: number; patches?: number }; summary: string[] }
+interface ImportSummary { title: string; qlabVersion?: string; counts: { cues: number; lists: number; patches?: number }; summary: string[]; made?: Record<string, number>; issues?: unknown[] }
 
 declare global {
   interface Window {
@@ -69,14 +69,17 @@ function Welcome({ onDismiss }: { onDismiss: () => void }) {
   </div></div>`;
 }
 
-/** After a QLab workspace is imported: what came across, and what did not. */
-function Imported({ r, close }: { r: ImportSummary; close: () => void }) {
-  const n = r.counts;
-  return html`<div class="welcome imported"><div class="box">
+/** After a QLab workspace is imported: what came across, and what did not. Shown again by File ▸ Import Report… and
+ *  from Check (the show keeps it: `doc.imported`, which has no `issues`). */
+function Imported({ r, close, info }: { r: ImportSummary; close: () => void; info: Info | null }) {
+  const n = r.counts, fresh = Array.isArray(r.issues);
+  const made = Object.entries(r.made || {}).sort((a, b) => b[1] - a[1]).map(([ty, k]) => t('{n} {type}', { n: k, type: info && info.types[ty] ? t(info.types[ty].label) : ty }));      // i18n: a count of one kind of cue, as “6 Audio”
+  return html`<div class="welcome imported" data-import-report><div class="box">
     <h1>${r.title} <small>${t('from QLab {version}', { version: r.qlabVersion || '5' })}</small></h1>
-    <p>${n.patches ? t('{cues} in {lists}, {patches}.', { cues: tn(n.cues, '{n} cue', '{n} cues'), lists: tn(n.lists, '{n} list', '{n} lists'), patches: tn(n.patches, '{n} network patch', '{n} network patches') }) : t('{cues} in {lists}.', { cues: tn(n.cues, '{n} cue', '{n} cues'), lists: tn(n.lists, '{n} list', '{n} lists') })}${' '}${t('Not saved yet. The QLab file is unchanged.')}</p>
+    <p>${n.patches ? t('{cues} in {lists}, {patches}.', { cues: tn(n.cues, '{n} cue', '{n} cues'), lists: tn(n.lists, '{n} list', '{n} lists'), patches: tn(n.patches, '{n} network patch', '{n} network patches') }) : t('{cues} in {lists}.', { cues: tn(n.cues, '{n} cue', '{n} cues'), lists: tn(n.lists, '{n} list', '{n} lists') })}${fresh ? html` ${t('Not saved yet. The QLab file is unchanged.')}` : null}</p>
+    ${made.length ? html`<p data-import-made><b>${t('Came across:')}</b> ${made.join(', ')}.</p>` : null}
     <div class="lines">${r.summary.map((line) => html`<div>${line}</div>`)}</div>
-    <p class="dim">${t('Kept in the show’s notes.')}</p>
+    <p class="dim">${t('Each cue that did not come across whole is flagged, with its line in its notes: Check lists them until you take the flag off. File ▸ Import Report… shows this again.')}</p>
     <div class="acts"><button class="btn primary" onClick=${close}>${t('OK')}</button></div>
   </div></div>`;
 }
@@ -117,12 +120,19 @@ function Masthead({ s, byId, onGo, flash, blocked, editMode }: { s: State; byId:
   const steps = (e.skipLights ? list.filter((c) => c.type !== 'light' || String(c.levels || '').trim()) : list).filter((c) => c.type !== 'section');
   const next = cue ? steps[steps.findIndex((c) => c.id === cue.id) + 1] : null;
   const disarmed = cue && e.disarmed.includes(cue.id);
-  // how many cues this GO sets off: the one standing by and every cue its continues chain into
-  const goCount = cue ? LV.chainFrom(list, cue.id, { skipLights: e.skipLights }).length : 0;
+  // a disarmed cue standing by that nothing continues from: GO goes past it to the next armed cue, which is named
+  const skips = disarmed ? e.goSkips : null;
+  const skipTo = skips && skips.to ? byId.get(skips.to) : null;
+  const named = (c: Cue) => `${c.number ? c.number + ' ' : ''}${s.labels[c.id]}`;
+  // how many cues this GO sets off: the one it fires and every cue its continues chain into
+  const goCount = skips ? (skipTo ? LV.chainFrom(list, skipTo.cue.id, { skipLights: e.skipLights }).length : 0) : cue ? LV.chainFrom(list, cue.id, { skipLights: e.skipLights }).length : 0;
   const sounding = e.active.some((a) => a.kind === 'audio');
   const anyPaused = e.active.some((a) => a.paused);
+  // Reset with a sound playing asks once: "Sure? Reset" for 3 s, then it is Reset again (a question left standing would
+  // take a click minutes later as the answer, and a second click a moment too late would only ask again)
   const [resetAsk, setResetAsk] = useState(0);
-  const reset = () => { if (sounding && Date.now() - resetAsk > 3000) { setResetAsk(Date.now()); return; } setResetAsk(0); cmd({ op: 'reset' }); };
+  useEffect(() => { if (!resetAsk) return undefined; const tm = setTimeout(() => setResetAsk(0), Math.max(0, resetAsk + 3000 - Date.now())); return () => clearTimeout(tm); }, [resetAsk]);
+  const reset = () => { if (sounding && !resetAsk) { setResetAsk(Date.now()); return; } setResetAsk(0); cmd({ op: 'reset' }); };
   const showClock = e.showStartedAt != null ? e.now - e.showStartedAt : null;
   // a voice-over's words, to follow: the cue standing by, or failing that the voice that is playing now
   const speaking = e.active.map((a) => a.kind === 'audio' && byId.get(a.id)).find((x) => x && x.cue.transcript);
@@ -132,14 +142,14 @@ function Masthead({ s, byId, onGo, flash, blocked, editMode }: { s: State; byId:
     <div class="standby" data-standby>
       <div class="label"><span>${cue ? t('Standing by') : t('End of list')}</span>
         ${goCount > 1 ? html`<span class="go-count" data-go-count title=${t('This cue and the cues its continues start')}>${t('GO · {n} cues', { n: goCount })}</span>` : null}
-        ${disarmed && html`<span class="armed-off">${t('DISARMED · GO skips it')}</span>`}
+        ${disarmed && html`<span class="armed-off" data-disarmed>${skipTo ? t('DISARMED · GO skips to {cue}', { cue: named(skipTo.cue) }) : skips ? t('DISARMED · nothing armed after it') : t('DISARMED · its continue still passes on')}</span>`}
         ${e.loaded && cue && e.loaded.id === cue.id && html`<span class="armed-off">${t('LOADED TO {time} · this GO only', { time: clock(e.loaded.at) })}</span>`}
         ${cue && cue.type === 'group' && cue.mode === 'enter' && (cue.children || []).length ? html`<span>${t('THIS GO: {at} OF {of} · {name}', { at: Math.min((e.entered || {})[cue.id] || 0, cue.children!.length - 1) + 1, of: cue.children!.length, name: s.labels[cue.children![Math.min((e.entered || {})[cue.id] || 0, cue.children!.length - 1)].id] })}</span>` : null}
         ${cue && editMode && !cue.notes && noting !== cue.id ? html`<button class="addnote" onClick=${() => setNoting(cue.id)} title=${t('Add a note')}>${t('+ note')}</button>` : null}
         ${cue && cue.type === 'light' && cue.lightCue && html`<span>${s.modules.some((m) => m.id === 'lighting-desk' && m.running) ? t('CALL “LQ {q} GO” · sent to the desk', { q: cue.lightCue }) : t('CALL “LQ {q} GO” · not sent: desk module off', { q: cue.lightCue })}</span>`}</div>
       <div class="cue">${cue ? html`<span class="n">${cue.number || '•'}</span><span class="name">${s.labels[cue.id]}</span>` : html`<span class="name dim">${t('Nothing standing by')}</span>`}</div>
       ${cue && editMode && noting === cue.id ? html`<${NotesBox} key=${cue.id} value=${cue.notes || ''} done=${(v: string | null) => { setNoting(null); if (v !== null && v !== (cue.notes || '')) setCue(cue.id, { notes: v }, 'notes'); }} />`
-        : cue && cue.notes ? html`<div class=${cx('notes', editMode && 'editable')} onClick=${editMode ? () => setNoting(cue.id) : null} title=${editMode ? t('Click to edit') : ''}>${cue.notes}</div>` : cue && cue.transcript ? null : next ? html`<div class="then">${((what) => (cue!.continue === 'auto-follow' ? t('then, when it ends: {cue}', { cue: what }) : cue!.continue === 'auto-continue' ? t('with it: {cue}', { cue: what }) : t('then {cue}', { cue: what })))(`${next.number ? next.number + ' · ' : ''}${s.labels[next.id]}`)}</div>` : null}
+        : cue && cue.notes ? html`<div class=${cx('notes', editMode && 'editable')} onClick=${editMode ? () => setNoting(cue.id) : null} title=${editMode ? t('Click to edit') : ''}>${cue.notes}</div>` : cue && cue.transcript ? null : next && !skips ? html`<div class="then">${((what) => (cue!.continue === 'auto-follow' ? t('then, when it ends: {cue}', { cue: what }) : cue!.continue === 'auto-continue' ? t('with it: {cue}', { cue: what }) : t('then {cue}', { cue: what })))(`${next.number ? next.number + ' · ' : ''}${s.labels[next.id]}`)}</div>` : null}
       ${said ? html`<div class="transcript" data-transcript title=${t('Its transcript')}><span class="who">${said.playing ? t('SAYING') : t('IT SAYS')}</span>${said.text}</div>` : null}
     </div>
     <div class="transport">
@@ -244,6 +254,9 @@ type Clip = Parameters<typeof PasteProps>[0]['clip'];
 /** A cart's buttons, as the host lays them out. */
 type CartLayout = Parameters<typeof cellsOf>[0];
 
+/** What the last click landed on: Enter after a click in the inspector is not the list's Rename. */
+let lastDown: Element | null = null;
+
 function App() {
   const [s0, setS] = useState<State | null>(null);
   // (a test run may lay invented Rig states over what the host pushes: Rig.ts `layFixture`. Outside one, `fix` is never set.)
@@ -264,6 +277,7 @@ function App() {
   const [blocked, setBlocked] = useState(false);     // a GO that double-GO protection ignored
   const [tool, setTool] = useState<string | null>(null);             // 'load' | 'jump' | 'renumber': in the toolbar's place
   const [view, setView] = useState('cues');           // 'cues' | 'rig': the cue list or the Rig (⇧⌘R)
+  const [leaveAsk, setLeaveAsk] = useState(0);        // when Edit was asked for in Show mode with something playing (0: not asked)
   const [focus, setFocus] = useState<{ key: string; n: number; pick?: boolean } | null>(null);           // { key, n }: a field the inspector is asked to bring forward
   // something went wrong (core/report/issues.ts): the status bar offers to report it; in Show mode only a mark until Edit
   const [issue, setIssue] = useState<{ line: string } | null>(null);
@@ -288,11 +302,18 @@ function App() {
   ref.current = { ...ref.current, s: s as State, sel, drawer, settings, tool, view, checks, pasteProps };
   // The tabs. Edit and Show are the cue list in each mode, so choosing one sets the mode; the Rig is a page
   // that keeps whichever mode the app is in (from Show they open under Show mode's locks: only Edit unlocks).
-  const goTab = (t: string) => {
-    const mode = ref.current.s && ref.current.s.mode;
+  // `sure`: leaving Show mode has been asked and answered. With anything playing, leaving it asks first (one question,
+  // and staying is what happens unless Leave is pressed); with nothing playing it is one click, as entering it is
+  const goTab = (t: string, sure = false) => {
+    const st = ref.current.s, mode = st && st.mode;
+    if (t === 'edit' && mode === 'show' && !sure && (st.engine.active.length || st.engine.live.length)) { setView('cues'); setLeaveAsk(Date.now()); return; }
+    setLeaveAsk(0);
     if (t === 'edit' || t === 'show') { const want = t === 'show' ? 'show' : 'edit'; if (mode !== want) cmd({ op: 'mode', mode: want }); setView('cues'); }
     else if (t === 'rig') setView('rig');
   };
+  // the question goes by itself, and Show mode stays, after a while unanswered or once nothing is in Show mode to leave
+  useEffect(() => { if (!leaveAsk) return undefined; const tm = setTimeout(() => setLeaveAsk(0), 10000); return () => clearTimeout(tm); }, [leaveAsk]);
+  useEffect(() => { if (mode !== 'show') setLeaveAsk(0); }, [mode]);
   ref.current.goTab = goTab;
   // Report a problem (Help, or Settings ▸ About): the window is pictured as it is, then the form opens (Report.ts).
   // What was on screen goes with it: the tab (or the Settings page), the drawer, and the one selected cue's number and type.
@@ -314,6 +335,7 @@ function App() {
     ec.onMenu((action: string) => {
       if (action === 'settings') setSettings('show');
       else if (action === 'help-keys') setSettings('keys');
+      else if (action === 'help-cli') setSettings('cli');
       else if (action === 'tool-hold') cmd({ op: 'hold' }).then((r) => { if (r && r.error) say(r.error, true); });
       else if (action === 'assistant') { if (modeRef.current !== 'show') setDrawer((d) => (d === 'assistant' ? null : 'assistant')); }
       else if (action === 'assistant-open') { if (modeRef.current !== 'show') setDrawer('assistant'); }
@@ -718,6 +740,8 @@ function App() {
       // the keys as this person has set them (Settings ▸ Keys): a key bound to an action is handled as that action's
       // own key would be; a key that was an action's and has been taken off it does nothing. ⌘ shortcuts are not remapped.
       const pressed = comboOf(e);
+      // (Enter just after a click in the inspector or a side panel was meant for what was clicked there, not to rename the cue)
+      if (e.key === 'Enter' && !mod(e) && lastDown && lastDown.isConnected && lastDown.closest('.inspector, .drawer-pane, .side')) return;
       if (pressed) {
         const act = st.keymap.get(pressed);
         if (act) { const real = e; e = { key: defaultKeyOf(act), code: '', shiftKey: false, altKey: false, metaKey: false, ctrlKey: false, repeat: real.repeat, preventDefault: () => real.preventDefault() } as KeyboardEvent; }
@@ -830,8 +854,10 @@ function App() {
   // a click leaves no control holding the keyboard
   useEffect(() => {
     const up = (e: MouseEvent) => { const el = document.activeElement; if (el && el !== document.body && !typingIn(el) && el.tagName !== 'SELECT') (el as HTMLElement).blur(); };
+    const down = (e: PointerEvent) => { lastDown = e.target instanceof Element ? e.target : null; };
     window.addEventListener('mouseup', up);
-    return () => window.removeEventListener('mouseup', up);
+    window.addEventListener('pointerdown', down, true);
+    return () => { window.removeEventListener('mouseup', up); window.removeEventListener('pointerdown', down, true); };
   }, []);
 
   if (!s || !s.doc || !info) return html`<div class="app"></div>`;
@@ -925,7 +951,7 @@ function App() {
         <button class="btn ghost small" disabled=${!s.show.canRedo} onClick=${() => cmd({ op: 'redo' })} title=${keys(t('Redo (⇧⌘Z)'))}>↷</button>`}
       ${(() => {
         // Save carries the count of what is not kept yet ("Save · 28"), and lists it when hovered; clean, it says Saved
-        const unsaved = s.show.dirty ? `${t('Not kept until you save:')}\n${s.show.unsaved.slice(0, 12).map((c) => `· ${c.label}${c.fields.length ? `: ${c.fields.map((f: PendingField) => inSentence(t(f.label))).join(', ')}` : c.kind === 'setting' ? '' : ` (${c.kind})`}`).join('\n')}${pending.count > 12 ? '\n…' : ''}\n\n` : '';
+        const unsaved = s.show.dirty ? `${t('Not kept until you save:')}\n${s.show.unsaved.slice(0, 12).map((c) => `· ${c.kind === 'setting' ? c.text || c.label : c.label}${c.fields.length ? `: ${c.fields.map((f: PendingField) => inSentence(t(f.label))).join(', ')}` : c.kind === 'setting' ? '' : ` (${c.kind})`}`).join('\n')}${pending.count > 12 ? '\n…' : ''}\n\n` : '';
         return html`<button class=${cx('btn small save', s.show.dirty && 'standby')} data-save disabled=${!s.show.dirty && !s.show.untitled} onClick=${() => saveVersion()} title=${unsaved + keys(t('Save the show and record a version (⌘S)'))}>${s.show.dirty ? t('Save · {n}', { n: pending.count }) : s.show.untitled ? t('Save') : t('Saved')}</button>`;
       })()}
       ${micsOn ? html`<button class=${cx('btn ghost small', drawer === 'mics' && 'on')} onClick=${() => setDrawer(drawer === 'mics' ? null : 'mics')} data-mics-button title=${keys(micsLost ? t('Mics (⌥⌘M): the input has gone') : t('Mics (⌥⌘M)'))}>${t('Mics')}${micsLost ? html` <span class="dot danger"></span>` : ''}</button>` : null}
@@ -940,10 +966,14 @@ function App() {
     <div class=${cx('work', drawer && 'drawer')}>
       ${view === 'rig' ? html`<div class="centre rig-centre">
         <${Rig} s=${s} info=${info} byId=${byId} sel=${sel} list=${engineList} editMode=${editMode} say=${say} reveal=${reveal} saveVersion=${saveVersion} openSettings=${setSettings} openDrawer=${(d: string) => setDrawer(d)} openCheck=${() => { setView('cues'); setChecks(true); }} />
-        ${s.imported && html`<${Imported} r=${s.imported} close=${() => cmd({ op: 'import-seen' })} />`}
+        ${s.imported && html`<${Imported} r=${s.imported} info=${info} close=${() => cmd({ op: 'import-seen' })} />`}
       </div>
       <${Sidebar} s=${s} byId=${byId} openSettings=${setSettings} openMonitor=${() => setDrawer('monitor')} pending=${pending} resident=${resident} network=${sideNet} />` : html`<div class="centre">
-        ${tool ? html`<${ToolStrip} key=${tool} tool=${tool} s=${s} sel=${sel} rows=${rows} close=${() => setTool(null)} say=${say} select=${select} byId=${byId} reveal=${reveal} />` : editMode ? html`<div class="toolbar" data-add-bar>
+        ${leaveAsk && !editMode ? html`<div class="toolbar toolstrip leave-ask" data-leave-ask role="alertdialog" aria-label=${t('Leave Show mode?')}>
+          <b>${t('Leave Show mode?')}</b><span class="dim">${tn(s.engine.active.length || s.engine.live.length, 'Something is playing. Editing opens while it plays.', '{n} things are playing. Editing opens while they play.')}</span><span class="grow"></span>
+          <button class="btn small primary" data-leave-stay onMouseDown=${(ev: MouseEvent) => ev.preventDefault()} onClick=${() => setLeaveAsk(0)}>${t('Stay in Show mode')}</button>
+          <button class="btn small" data-leave-sure onMouseDown=${(ev: MouseEvent) => ev.preventDefault()} onClick=${() => goTab('edit', true)}>${t('Leave Show mode')}</button>
+        </div>` : tool ? html`<${ToolStrip} key=${tool} tool=${tool} s=${s} sel=${sel} rows=${rows} close=${() => setTool(null)} say=${say} select=${select} byId=${byId} reveal=${reveal} />` : editMode ? html`<div class="toolbar" data-add-bar>
           ${info.typeOrder.filter((ty) => COMMON_TOOLS.includes(ty)).map((ty) => { const i = info.typeOrder.indexOf(ty); return html`<button class="tool" data-add-type=${ty} draggable=${ty !== 'audio'} onDragStart=${(ev: DragEvent) => { ev.dataTransfer!.effectAllowed = 'copy'; ev.dataTransfer!.setData('application/x-ec-type', ty); }} title=${keys(`${t(info.types[ty].summary)}${i < 10 ? `  (⌘${(i + 1) % 10})` : ''}`)} onClick=${() => addOfType(ty)}><span class="g">${info.types[ty].glyph}</span>${t(info.types[ty].label)}</button>`; })}
           <${AddMore} info=${info} shown=${COMMON_TOOLS} add=${addOfType} />
           ${sel.length > 1 || sel.some((id) => byId.get(id) && byId.get(id)!.cue.type === 'group') ? html`<span class="sep"></span>` : null}
@@ -952,13 +982,14 @@ function App() {
         </div>` : html`<div></div>`}
         ${cart ? null : html`<${SectionStrip} secs=${secs} s=${s} shut=${shut} go=${goSection} />`}
         ${!cart && s.proposal ? html`<${ProposalBar} s=${s} say=${say} onReview=${() => setDrawer('assistant')} />` : null}
+        ${!cart && s.outside && !s.proposal ? html`<${OutsideBar} s=${s} say=${say} />` : null}
         ${cart ? html`<${Cart} s=${s} list=${list} layout=${cart} byId=${byId} sel=${sel} setSel=${setSel} spot=${spot} setSpot=${setSpot} editMode=${editMode} info=${info} onMenu=${rowMenu} />`
           : html`<${CueList} lockPlayhead=${locked(s)} revealed=${revealed} zoomRef=${listZoom} linked=${linked} rowSize=${(info.view || {}).rowSize} addCue=${addCue} say=${say} onMenu=${rowMenu} s=${s} list=${list} rows=${rows} byId=${byId} sel=${sel} select=${select} setSel=${setSel} collapsed=${shut} setCollapsed=${setFolded} secs=${secs}
           editMode=${editMode} editing=${editing} setEditing=${setEditing} info=${info} pending=${pending} />`}
-        <${Playing} s=${s} byId=${byId} selected=${selected} />
+        <${Playing} s=${s} byId=${byId} selected=${selected} size=${(info.view || {}).rowSize} />
         ${editMode && !inspectorOut && html`<${Inspector} s=${s} info=${info} selected=${selected} byId=${byId} pending=${pending} focus=${focus} reveal=${reveal} say=${say} openSettings=${setSettings} />`}
         ${empty && s.show.untitled && !welcomed && !s.imported && html`<${Welcome} onDismiss=${() => setWelcomed(true)} />`}
-        ${s.imported && html`<${Imported} r=${s.imported} close=${() => cmd({ op: 'import-seen' })} />`}
+        ${s.imported && html`<${Imported} r=${s.imported} info=${info} close=${() => cmd({ op: 'import-seen' })} />`}
       </div>
       <${Sidebar} s=${s} byId=${byId} openSettings=${setSettings} openMonitor=${() => setDrawer('monitor')} pending=${pending} resident=${resident} network=${sideNet} />`}
       ${drawer === 'assistant' && html`<${AssistantDrawer} s=${s} info=${info} close=${() => setDrawer(null)} openSettings=${setSettings} say=${say} refreshInfo=${() => ec.init().then((i) => setInfo(i))} />`}

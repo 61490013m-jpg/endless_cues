@@ -10,6 +10,9 @@ import { WaveEdit } from './WaveEdit.js';
 import { TempoFix } from './Tempo.js';
 import { DeviceCueField, deviceCueHides, devicesOf } from './Rig.js';
 import { MicChangesField } from './Mics.js';
+import { routeOf } from './ListTools.js';
+import * as Midi from '../../core/net/midi.js';
+import type { MidiMessage } from '../../core/net/midi';
 import type { State, Info as AppInfo, Cue, CueIndex, Sounding } from './lib.js';
 import type { Pending, PendingField as PendingFieldOf } from './app.js';
 import type { TriggerRow } from './Triggers.js';
@@ -23,14 +26,18 @@ type Playing = State['engine']['active'][number];
 const playingSound = (id: string) => (x: Playing): x is Sounding => x.id === id && x.kind === 'audio';
 
 /** A text box that commits on Enter or when it loses the keyboard, and goes back on Esc. */
-export interface TextBoxProps { value: unknown; onCommit: (text: string) => void; mono?: boolean; placeholder?: string; area?: boolean; type?: string; style?: string }
-export function TextBox({ value, onCommit, mono, placeholder, area, type = 'text', style }: TextBoxProps) {
+export interface TextBoxProps { value: unknown; onCommit: (text: string) => void; mono?: boolean; placeholder?: string; area?: boolean; type?: string; style?: string;
+  /** take the keyboard, its text selected, as it is drawn (a name opened for renaming by a double-click) */
+  grab?: boolean }
+export function TextBox({ value, onCommit, mono, placeholder, area, type = 'text', style, grab }: TextBoxProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const cancelled = useRef(false);        // Esc: the blur that follows must not commit
   useEffect(() => setDraft(null), [value]);
   const shown = draft !== null ? draft : (value ?? '');
   const done = (ev?: Event) => { if (cancelled.current) { cancelled.current = false; setDraft(null); return; } if (draft !== null && draft !== String(value ?? '')) onCommit(draft); setDraft(null); if (ev && ev.type === 'keydown') (ev.target as HTMLElement).blur(); };
-  const props = { value: shown, placeholder, style, class: cx(mono && 'mono'),
+  const box = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  useLayoutEffect(() => { if (grab && box.current) { box.current.focus(); box.current.select(); } }, []);
+  const props = { ref: box, value: shown, placeholder, style, class: cx(mono && 'mono'),
     onInput: (ev: InputEvent) => setDraft((ev.target as HTMLInputElement).value),
     onBlur: done,
     onKeyDown: (ev: KeyboardEvent) => { if (ev.key === 'Enter' && !(area && !mod(ev))) { ev.preventDefault(); done(ev); } if (ev.key === 'Escape') { cancelled.current = true; setDraft(null); (ev.target as HTMLElement).blur(); ev.stopPropagation(); } } };
@@ -61,10 +68,53 @@ function CommandPicker({ cue, s, info }: { cue: Cue; s: State; info: AppInfo }) 
   return html`<div class="cmdpick">
     <div><label>${t('{device} command', { device: device.label.split(' (')[0] })}</label><select style="width:210px" value=${cmdId} onChange=${(e: Event) => { setCmdId((e.target as HTMLSelectElement).value); setVals({}); setFade(false); }}>
       <option value="">${t('Choose a command…')}</option>${device.commands.map((x) => html`<option value=${x.id}>${x.label}</option>`)}</select></div>
-    ${c ? c.params.map((p) => html`<div title=${p.help || ''}><label>${fade && c.fade === p.key ? t('{setting}: fade to', { setting: p.label }) : p.label}</label><input type="text" class="mono" style="width:120px" value=${vals[p.key] ?? ''} placeholder=${String(p.default)} onInput=${(e: InputEvent) => setVals({ ...vals, [p.key]: (e.target as HTMLInputElement).value })} /></div>`) : null}
+    ${c ? c.params.map((p) => html`<div title=${p.help || ''}><label>${fade && c.fade === p.key ? t('{setting}: fade to', { setting: p.label }) : p.label}</label><input type="text" class="mono" style="width:120px" value=${vals[p.key] ?? String(p.default ?? '')} onInput=${(e: InputEvent) => setVals({ ...vals, [p.key]: (e.target as HTMLInputElement).value })} /></div>`) : null}
     ${c && c.fade ? html`<div title=${t('Fade the value over a time')}><label>${t('Fade it')}</label><button class=${cx('switch', fade && 'on')} onClick=${() => setFade(!fade)}></button></div>` : null}
     ${c ? html`<button class="btn primary" onClick=${use} title=${compose()}>${t('Write the message')}</button>` : null}
   </div>`;
+}
+
+/** A MIDI cue's message as a form, for the kinds most sent (MIDI Show Control, a note, a program or a controller
+ *  change): each box writes the message's text line, and the text line, typed by hand, fills the boxes. Under it, the
+ *  bytes that will go out, or why none can. Other kinds (pressure, bend, raw bytes) are the text line's alone. */
+const MSC_FORMAT_NAMES = (): Record<string, string> => ({ lighting: t('Lighting'), 'moving-lights': t('Moving lights'), sound: t('Sound'), machinery: t('Machinery'), video: t('Video'), projection: t('Projection'), all: t('All types') });
+const MIDI_KIND_NAMES = (): Record<string, string> => ({ msc: t('Show Control (MSC)'), note: t('Note on'), noteoff: t('Note off'), pc: t('Program change'), cc: t('Control change'), other: t('Other (typed)') });
+function MidiForm({ cue }: { cue: Cue }) {
+  const text = String(cue.midi || '');
+  let msg: MidiMessage | null = null, why = '', bytes = '';
+  try { if (text.trim()) { msg = Midi.parseText(text); bytes = Midi.hex(Midi.encode(msg)); } } catch (err) { why = (err as Error).message; }
+  const kind = !text.trim() ? '' : msg && ['msc', 'note', 'noteoff', 'pc', 'cc'].includes(msg.kind) ? msg.kind : 'other';
+  const put = (m: MidiMessage) => { let out = ''; try { out = Midi.toText(m); } catch { return; } if (out !== text) setCue(cue.id, { midi: out }, 'MIDI message'); };
+  const start = (k: string) => {
+    if (k === kind || k === 'other') return;
+    put(k === 'msc' ? { kind: 'msc', command: 'go', cue: '1' } : k === 'pc' ? { kind: 'pc', number: 0 } : k === 'cc' ? { kind: 'cc', number: 7, value: 100 } : { kind: k as 'note', number: 60, ...(k === 'note' ? { value: 100 } : {}) });
+  };
+  const m = msg as MidiMessage;
+  const num = (label: string, key: 'number' | 'value' | 'channel' | 'device', max: number, min = 0, empty = '') => html`<label class="mf"><span>${label}</span>
+    <${TextBox} mono style="width:52px" value=${m[key] ?? ''} placeholder=${empty} onCommit=${(v: string) => { const s2 = v.trim(); const n = Math.round(Number(s2));
+      if (s2 === '') { const { [key]: _gone, ...rest } = m; put(rest as MidiMessage); } else if (Number.isFinite(n) && n >= min && n <= max) put({ ...m, [key]: n } as MidiMessage); }} /></label>`;
+  const word = (label: string, key: 'cue' | 'list' | 'path', empty = '') => html`<label class="mf"><span>${label}</span>
+    <${TextBox} mono style="width:60px" value=${m[key] ?? ''} placeholder=${empty} onCommit=${(v: string) => { const s2 = v.trim(); if (s2 !== '' && !/^[\d.]+$/.test(s2)) return;
+      const next: MidiMessage = { ...m, [key]: s2 || undefined }; if (key === 'list' && !s2) delete next.path; put(JSON.parse(JSON.stringify(next))); }} /></label>`;
+  const kinds = MIDI_KIND_NAMES(), formats = MSC_FORMAT_NAMES();
+  return html`<div class="field wide midi-form" data-midi-form><label>${t('Kind')}</label><div class="mf-row">
+      <select value=${kind} onChange=${(e: Event) => start((e.target as HTMLSelectElement).value)}>
+        ${kind ? null : html`<option value="">${t('— choose —')}</option>`}
+        ${Object.keys(kinds).map((k) => html`<option value=${k} disabled=${k === 'other' && kind !== 'other'}>${kinds[k]}</option>`)}</select>
+      ${kind === 'msc' ? html`
+        <label class="mf"><span>${t('Command')}</span><select value=${m.command} onChange=${(e: Event) => { const c = (e.target as HTMLSelectElement).value; const { time: _t, ...rest } = m; put({ ...rest, command: c, ...(c === 'timed-go' && m.time ? { time: m.time } : {}) } as MidiMessage); }}>
+          ${Object.keys(Midi.MSC_COMMANDS).map((c) => html`<option value=${c}>${c.toUpperCase().replace('-', '_')}</option>`)}</select></label>
+        ${word(t('Cue'), 'cue')}${word(t('List'), 'list', t('any'))}${m.list !== undefined ? word(t('Path'), 'path', t('none')) : null}
+        <label class="mf"><span>${t('Device ID')}</span><${TextBox} mono style="width:52px" value=${m.device ?? ''} placeholder=${t('all')} onCommit=${(v: string) => { const s2 = v.trim(), n = Math.round(Number(s2)); if (s2 === '' || n === 127) { const { device: _d, ...rest } = m; put(rest as MidiMessage); } else if (Number.isFinite(n) && n >= 0 && n <= 126) put({ ...m, device: n }); }} /></label>
+        <label class="mf"><span>${t('Command format')}</span><select value=${m.format || 'lighting'} onChange=${(e: Event) => { const f = (e.target as HTMLSelectElement).value; const { format: _f, ...rest } = m; put((f === 'lighting' ? rest : { ...rest, format: f }) as MidiMessage); }}>
+          ${Object.keys(Midi.MSC_FORMATS).map((f) => html`<option value=${f}>${formats[f] || f}</option>`)}</select></label>`
+      : kind === 'note' ? html`${num(t('Note'), 'number', 127)}${num(t('Velocity'), 'value', 127, 0, '100')}${num(t('Channel'), 'channel', 16, 1, '1')}`
+      : kind === 'noteoff' ? html`${num(t('Note'), 'number', 127)}${num(t('Channel'), 'channel', 16, 1, '1')}`
+      : kind === 'pc' ? html`${num(t('Program'), 'number', 127)}${num(t('Channel'), 'channel', 16, 1, '1')}`
+      : kind === 'cc' ? html`${num(t('Controller'), 'number', 127)}${num(t('Value'), 'value', 127)}${num(t('Channel'), 'channel', 16, 1, '1')}`
+      : null}
+    </div>
+    ${text.trim() ? html`<div class="mf-sends mono" data-midi-sends title=${why || bytes}>${why ? html`<span class="bad">${why}</span>` : html`<span class="dim">${t('sends')}</span> ${bytes}`}</div>` : null}</div>`;
 }
 
 /** A trigger's kind in words, at the start of a sentence (a function: the language is read when it is drawn). */
@@ -120,6 +170,9 @@ function shownValue(f: FieldDef, v: unknown) {
   if (f.kind === 'db') return Number(v) <= -60 ? '-inf' : String(v);
   return String(v);
 }
+
+/** A click on a field's name puts the keyboard in its box, as if the box were clicked (Enter then goes there). */
+const toBox = (e: MouseEvent) => { const box = (e.currentTarget as HTMLElement).parentElement!.querySelector<HTMLInputElement>('input[type="text"], textarea'); if (box && !box.disabled && e.target === e.currentTarget) { box.focus(); box.select(); } };
 
 interface FieldProps { f: FieldDef; cues: Cue[]; s: State; byId: CueIndex; info: AppInfo; pending: Pending; reveal?: (id: string) => void }
 function Field({ f, cues, s, byId, info, pending, reveal }: FieldProps) {
@@ -183,7 +236,7 @@ function Field({ f, cues, s, byId, info, pending, reveal }: FieldProps) {
       // (the patches, then the show's devices: a message typed by hand may go to a device too)
       const devs: Device[] = devicesOf(s).filter((d: Device) => d.via !== 'midi');
       control = html`<select value=${value || ''} onChange=${(ev: Event) => set((ev.target as HTMLSelectElement).value)}>
-        <option value="">${patches.length === 1 ? t('{name} (the only patch)', { name: patches[0].name }) : patches.length || devs.length ? t('— choose —') : t('No patches yet: Settings ▸ Integrations ▸ Network')}</option>
+        <option value="">${patches.length === 1 ? t('{name} (the only patch)', { name: patches[0].name }) : patches.length || devs.length ? t('— choose —') : t('Nothing to send to yet: add a device in the Rig')}</option>
         ${patches.map((p) => html`<option value=${p.id}>${p.name} — ${p.host}:${p.port}</option>`)}
         ${devs.length ? html`<optgroup label=${t('Devices (the Rig)')}>${devs.map((d) => html`<option value=${d.id}>${d.name}${d.host && d.port ? ` — ${d.host}:${d.port}` : ` — ${t('no address yet')}`}</option>`)}</optgroup>` : null}</select>`;
       break;
@@ -236,11 +289,12 @@ function Field({ f, cues, s, byId, info, pending, reveal }: FieldProps) {
   // pending: this field differs from the saved show on at least one of the selected cues
   const changed = cues.map((c) => [c, pending.cues.get(c.id) && pending.cues.get(c.id)!.fields.get(f.key)] as const).filter((x): x is readonly [Cue, PendingFieldOf] => !!x[1]);
   const back = () => edit(changed.map(([c, p]) => ({ op: 'cue.set', id: c.id, props: { [f.key]: p.rawFrom } })), 'put back');
-  return html`<div data-field=${f.key} class=${cx('field', changed.length && 'pending', wide && 'wide', (f.key === 'name' || f.key === 'continue') && 'two', (f.kind === 'longtext' || f.kind === 'levels' || f.kind === 'matrix' || f.kind === 'sweep') && 'top')} ><label>${t(f.label)}${f.tip ? html`<${Info} text=${t(f.tip)} />` : null}${changed.length ? html`<${Was} was=${changed.length === 1 ? changed[0][1].from : t('several values')} onBack=${back} />` : null}</label>${control}</div>`;
+  return html`<div data-field=${f.key} class=${cx('field', changed.length && 'pending', wide && 'wide', (f.key === 'name' || f.key === 'continue') && 'two', (f.kind === 'longtext' || f.kind === 'levels' || f.kind === 'matrix' || f.kind === 'sweep') && 'top')} ><label onClick=${toBox}>${t(f.label)}${f.tip ? html`<${Info} text=${t(f.tip)} />` : null}${changed.length ? html`<${Was} was=${changed.length === 1 ? changed[0][1].from : t('several values')} onBack=${back} />` : null}</label>${control}</div>`;
 }
 
-/** An audio cue's own tab opens on its waveform: the Volume line (and the menu of its other lines) and the markers,
- *  edited right there, as on Time & Loops, which keeps the typed-in times, the tempo and the loop regions. */
+/** An audio cue's waveform on its own tab, under its level and where it goes: the Volume line (and the menu of its
+ *  other lines) and the markers, edited right there, as on Time & Loops, which keeps the typed-in times, the tempo
+ *  and the loop regions. */
 function AudioWave({ cue, s, info }: { cue: Cue; s: State; info: AppInfo }) {
   const dur = s.engine.durations[cue.file!] || 0;
   const a = s.engine.active.find(playingSound(cue.id));
@@ -290,15 +344,22 @@ function TimeAndLoops({ cue, s, info }: { cue: Cue; s: State; info: AppInfo }) {
   // a region's count: a number goes round that many times; ∞ goes round until let go; empty waits for L
   const setCount = (i: number, v: string) => { const typed = String(v).trim().toLowerCase(), n = Math.round(Number(typed)); const hold = ['∞', 'inf', 'hold', 'forever', '0'].includes(typed);
     setCue(cue.id, { loops: loops.map((x: Region, k: number) => { if (k !== i) return x; const { count, hold: _h, ...rest } = x; return { ...rest, ...(hold ? { hold: true } : n > 1 ? { count: n } : {}) }; }) }, 'loop count'); };
+  // (the times it plays between and whether it loops come first, above the waveform: what is changed most)
   return html`<div style="display:grid;gap:10px">
+    <div class="form" data-time-head>
+      <div class="field"><label>${t('Start · End')}</label><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+        <${TextBox} mono style="width:76px" value=${cue.from ? clock(cue.from, 2) : ''} placeholder="0:00.00" onCommit=${(v: string) => setCue(cue.id, { from: v === '' ? null : v }, 'start at')} />
+        <span class="dim">${t('to')}</span>
+        <${TextBox} mono style="width:76px" value=${cue.cutAt ? clock(cue.cutAt, 2) : ''} placeholder=${dur ? clock(dur, 2) : t('the end')} onCommit=${(v: string) => setCue(cue.id, { cutAt: v === '' ? null : v }, 'end at')} /></div></div>
+      <div class="field"><label>${t('Whole sound')}</label><div style="display:flex;gap:8px;align-items:center">
+        <button class=${cx('switch', cue.loop && 'on')} onClick=${() => setCue(cue.id, { loop: !cue.loop }, 'loop')}></button><span class="dim">${t('Loops Start to End.')}</span></div></div>
+      ${cue.loop ? null : html`<div class="field"><label>${t('Play count')}</label><div style="display:flex;gap:8px;align-items:center">
+        <${TextBox} mono style="width:44px" placeholder="1" value=${cue.plays! > 1 ? cue.plays : ''} onCommit=${(v: string) => { const n = Math.round(Number(v)); setCue(cue.id, { plays: n > 1 ? n : null }, 'play count'); }} /><span class="dim">${t('times, then stops')}</span></div></div>`}
+    </div>
     <${WaveEdit} cue=${cue} duration=${dur} active=${a} pin=${pin.t} locked=${s.mode === 'show'} tools=${(info && info.sound && info.sound.tools) || []} onPick=${(at: number) => (a ? pin.place(at) : setAt(clock(r2(at), 2)))} />
     ${a ? html`<${PinControls} a=${a} pin=${pin} />` : null}
     ${a || cue.hasGrid ? html`<div class="dim" style="font-size:12px">${[a ? t('Click a loop to hold it; again to let go.') : '', cue.hasGrid ? t('Has a beat grid.') : '', a && a.rate && a.rate !== 1 ? t('Rate ×{rate}.', { rate: Math.round(a.rate * 100) / 100 }) : ''].filter(Boolean).join(' ')}</div>` : null}
     <div class="form">
-      <div class="field wide"><label>${t('Start · End')}</label><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
-        <${TextBox} mono style="width:76px" value=${cue.from ? clock(cue.from, 2) : ''} placeholder="0:00.00" onCommit=${(v: string) => setCue(cue.id, { from: v === '' ? null : v }, 'start at')} />
-        <span class="dim">${t('to')}</span>
-        <${TextBox} mono style="width:76px" value=${cue.cutAt ? clock(cue.cutAt, 2) : ''} placeholder=${dur ? clock(dur, 2) : t('the end')} onCommit=${(v: string) => setCue(cue.id, { cutAt: v === '' ? null : v }, 'end at')} /></div></div>
       <div class="field wide" data-tempo><label>${t('Tempo')}</label><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
         ${cue.tempo ? html`<span class="chip">${(Math.round(cue.tempo.bpm * 100) / 100).toFixed(2)} bpm${cue.tempo.sections && cue.tempo.sections.length ? ` · ${tn(cue.tempo.sections.length, '{n} change', '{n} changes')}` : ''}</span>` : null}
         <button class="btn small" data-find-tempo disabled=${finding || !cue.file || s.mode === 'show'} onClick=${findTempo} title=${t('Listen for this sound’s beat')}>${finding ? t('Listening…') : cue.tempo ? t('Find again') : t('Find the tempo')}</button>
@@ -325,15 +386,20 @@ function TimeAndLoops({ cue, s, info }: { cue: Cue; s: State; info: AppInfo }) {
         ${markers.length >= 2 && html`<button class="btn small" title=${t('One region between each pair of markers')} onClick=${() => setCue(cue.id, { loops: markers.slice(0, -1).map((m, i) => ({ start: m.at, end: markers[i + 1].at, name: m.name })) }, 'loops from markers')}>${t('Make from markers')}</button>`}
       </div></div>
       ${loops.length ? html`<div class="field wide"><label></label><span class="dim"><b>${t('Round:')}</b> ${t('a number, ∞ until let go (L), or empty: only on L.')}</span></div>` : null}
-      <div class="field wide"><label>${t('Whole sound')}</label><div style="display:flex;gap:8px;align-items:center">
-        <button class=${cx('switch', cue.loop && 'on')} onClick=${() => setCue(cue.id, { loop: !cue.loop }, 'loop')}></button><span class="dim">${t('Loops Start to End.')}</span></div></div>
-      ${cue.loop ? null : html`<div class="field wide"><label>${t('Play count')}</label><div style="display:flex;gap:8px;align-items:center">
-        <${TextBox} mono style="width:44px" placeholder="1" value=${cue.plays! > 1 ? cue.plays : ''} onCommit=${(v: string) => { const n = Math.round(Number(v)); setCue(cue.id, { plays: n > 1 ? n : null }, 'play count'); }} /><span class="dim">${t('times, then stops')}</span></div></div>`}
     </div>
   </div>`;
 }
 
 /** A Fade cue's two actions: take its level from its target, and put back what it last moved. */
+/** Where a Network cue's faded value goes, said in a line on its tab (it is always there, so nothing moves as it is filled in). */
+function fadeWhere(cue: Cue) {
+  const m = String(cue.message || '');
+  if (/#[xy]#/.test(m)) return t('The point on the Path goes where #x# and #y# are.');
+  if (m.includes('#v#')) return t('The faded value goes where #v# is.');
+  const set = (v: unknown) => v !== undefined && v !== null && v !== '';
+  return set(cue.fadeFrom) || set(cue.fadeTo) ? t('The faded value is sent as the last argument. Put #v# in the message to place it elsewhere.') : t('With Fade from or Fade to, the value is sent as the last argument, or where #v# is.');
+}
+
 function FadeTools({ cue, s }: { cue: Cue; s: State }) {
   const [said, setSaid] = useState('');
   useEffect(() => setSaid(''), [cue.id]);
@@ -366,6 +432,28 @@ export function Info({ text }: { text: string }) {
     ${open ? html`<span class="info-pop" role="note" style=${open}>${text}</span>` : null}</span>`;
 }
 
+/** What is wrong with the selection, at the head of the form. A line that goes while the cue is being filled in
+ *  keeps its place, empty, until another cue is chosen (the body is drawn new then), so the fields under it never
+ *  jump up under the pointer. */
+function Problems({ lines }: { lines: { warn: boolean; text: string }[] }) {
+  const seen = useRef(new Map<string, boolean>());
+  for (const l of lines) seen.current.set(l.text, l.warn);
+  const now = new Set(lines.map((l) => l.text));
+  return html`${[...seen.current].map(([text, warn]) => html`<div key=${text} class=${cx('problem', warn && 'warning', !now.has(text) && 'gone')} aria-hidden=${!now.has(text)}>${text}</div>`)}`;
+}
+
+/** The fields a sound's own tab starts with, above its waveform. */
+const LEAD = ['file', 'input', 'channel', 'gainDb', 'pan', 'bus'];
+
+/** Where a sound goes, in one line: its bus and that bus's pair, or its own outputs, and the device; Change opens
+ *  its own outputs (under More). */
+function PlaysTo({ cue, s, onChange }: { cue: Cue; s: State; onChange: () => void }) {
+  const r = routeOf(cue, s);
+  return html`<div class="field wide plays-to" data-plays-to><label>${t('Plays to')}</label><div class="with-unit">
+    <span class=${cx('plays-to-text', !r.ok && 'bad')} title=${r.ok ? r.text : `${r.text}\n${r.why}`}>${r.text}</span>
+    <button class="btn small" data-plays-to-change onClick=${onChange} title=${t('Its own outputs, instead of its bus’s pair')}>${t('Change…')}</button></div></div>`;
+}
+
 export interface InspectorProps {
   s: State; info: AppInfo; selected: Cue[]; byId: CueIndex; pending: Pending;
   /** a field asked for (O: notes, T: target; `pick`: open its colour wheel) */
@@ -376,6 +464,8 @@ export function Inspector({ s, info, selected, byId, pending, focus, reveal, say
   const [tab, setTab] = useState('basics');
   const [more, setMore] = useState(false);
   const body = useRef<HTMLDivElement>(null);
+  // where each tab was scrolled to, by cue type: the next cue of the same type opens its tab at the same place
+  const scrolled = useRef<Record<string, number>>({});
   // a key asked for a field (O: notes, T: target): its tab comes forward and the field takes the keyboard
   useEffect(() => {
     if (!focus || !selected.length) return;
@@ -399,6 +489,8 @@ export function Inspector({ s, info, selected, byId, pending, focus, reveal, say
     window.addEventListener('ec-reveal', on);
     return () => window.removeEventListener('ec-reveal', on);
   }, []);
+  // (a new selection, or a tab chosen: the body is drawn new and opens where that tab was last left for that type)
+  useLayoutEffect(() => { const b = body.current; if (b && b.dataset.place) b.scrollTop = scrolled.current[b.dataset.place] || 0; }, [selected.map((c) => c.id).join(), tab]);
   const type = selected.length && selected.every((c) => c.type === selected[0].type) ? selected[0].type : null;
   const def: TypeDef | null = type ? info.types[type] : null;
   const tabs: [string, string][] = [['basics', t('Basics')]];
@@ -428,6 +520,11 @@ export function Inspector({ s, info, selected, byId, pending, focus, reveal, say
   const advanced = (f: FieldDef) => (cur === 'basics' && LIFT[f.key] ? !LIFT[f.key]() : f.advanced);
   const basic = fields.filter((f: FieldDef) => !advanced(f)), adv: FieldDef[] = fields.filter(advanced);
   const one = selected.length === 1 ? selected[0] : null;
+  const place = `${type || '*'}:${cur}:${selected.length > 1 ? 'n' : '1'}`;
+  // A sound's own tab opens on what it is played at and where it goes (its file, Level, Pan, Bus and the outputs it
+  // reaches); the waveform and the rest of its settings come after
+  const plays = cur === 'type' && !!one && !!def && def.fields.some((f) => f.kind === 'matrix');
+  const lead = plays ? basic.filter((f) => LEAD.includes(f.key)) : basic, rest = plays ? basic.filter((f) => !LEAD.includes(f.key)) : [];
   const audition = t('Audition');   // i18n: a verb, a button: play the cue once to check it
   return html`<div class="inspector" data-inspector>
     <div class="tabs">
@@ -435,15 +532,19 @@ export function Inspector({ s, info, selected, byId, pending, focus, reveal, say
       <div class="what">${one ? html`<span>${info.types[one.type].glyph} ${t(info.types[one.type].summary)}</span>` : tn(selected.length, '{n} cue selected', '{n} cues selected')}
         ${one && !info.types[one.type].heading && html`<button class="btn small" data-audition onClick=${() => cmd({ op: 'fire', id: one.id })} title=${t('Fire it; the playhead stays (V)')}>${audition}</button>`}</div>
     </div>
-    <div class="insp-body" key=${selected.map((c) => c.id).join()} ref=${body}>
+    <div class="insp-body" key=${selected.map((c) => c.id).join()} ref=${body} data-place=${place} onScroll=${(e: Event) => { scrolled.current[place] = (e.currentTarget as HTMLElement).scrollTop; }}>
       ${cur === 'design' ? html`<${SoundDesign} cue=${one} s=${s} info=${info} pending=${pending} />` : cur === 'time' ? html`<${TimeAndLoops} cue=${one} s=${s} info=${info} />` : html`<div class="form">
-        ${probs.map((p) => html`<div class=${cx('problem', p.level !== 'error' && 'warning')}>${selected.length > 1 ? `${s.labels[p.id]}: ` : ''}${p.why.charAt(0).toUpperCase() + p.why.slice(1)}.</div>`)}
-        ${cur === 'type' && type === 'audio' && one ? html`<${AudioWave} cue=${one} s=${s} info=${info} />` : null}
+        <${Problems} lines=${probs.map((p) => ({ warn: p.level !== 'error', text: `${selected.length > 1 ? `${s.labels[p.id]}: ` : ''}${p.why.charAt(0).toUpperCase() + p.why.slice(1)}.` }))} />
         ${cur === 'type' && type === 'network' && one ? html`<${CommandPicker} cue=${one} s=${s} info=${info} />` : null}
+        ${cur === 'type' && type === 'midi' && one ? html`<${MidiForm} cue=${one} />` : null}
         ${cur === 'triggers' ? html`<div class="field wide"><label></label><span class="dim">${t('Each fires it; the playhead stays.')} <button class="btn ghost small" data-all-triggers onClick=${() => openSettings && openSettings('triggers')}>${t('All triggers…')}</button></span></div>` : null}
-        ${basic.map((f) => html`<${Field} key=${f.key} f=${f} cues=${selected} s=${s} byId=${byId} info=${info} pending=${pending} reveal=${reveal} />`)}
+        ${lead.map((f) => html`<${Field} key=${f.key} f=${f} cues=${selected} s=${s} byId=${byId} info=${info} pending=${pending} reveal=${reveal} />`)}
+        ${plays ? html`<${PlaysTo} cue=${one} s=${s} onChange=${() => { setMore(true); setTimeout(() => { const el = body.current && body.current.querySelector('[data-field="outputs"]'); if (el) el.scrollIntoView({ block: 'nearest' }); }, 40); }} />` : null}
+        ${cur === 'type' && type === 'audio' && one ? html`<${AudioWave} cue=${one} s=${s} info=${info} />` : null}
+        ${rest.map((f) => html`<${Field} key=${f.key} f=${f} cues=${selected} s=${s} byId=${byId} info=${info} pending=${pending} reveal=${reveal} />`)}
         ${clashes.map((x) => html`<div class="problem warning" key=${x.kind + x.id}>${selected.length > 1 ? `${s.labels[x.id!]}: ` : ''}${clashText(x)}</div>`)}
         ${cur === 'type' && type === 'fade' && one ? html`<${FadeTools} cue=${one} s=${s} />` : null}
+        ${cur === 'type' && type === 'network' && one && (one.format || 'osc') === 'osc' ? html`<div class="field wide" data-fade-where><label></label><span class="dim">${fadeWhere(one)}</span></div>` : null}
         ${adv.length > 0 && html`<button class="more" onClick=${() => setMore(!more)}>${more ? '▾' : '▸'} ${t('More ({n})', { n: adv.length })}</button>`}
         ${more && adv.map((f) => html`<${Field} key=${f.key} f=${f} cues=${selected} s=${s} byId=${byId} info=${info} pending=${pending} reveal=${reveal} />`)}
         ${one && !(def && def.heading) && (cur === 'type' || !tabs.some((x) => x[0] === 'type')) ? html`<${Template} cue=${one} s=${s} info=${info} say=${say} />` : null}

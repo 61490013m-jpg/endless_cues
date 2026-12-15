@@ -159,7 +159,7 @@ test('rig_status and read_monitor: worst first with what to do, each device’s 
   const d = folderShow(); d.edit([LANTERN]);
   const s = session(d, fakeRig());
   const rig = s.run('rig_status', {}).content.split('\n');
-  assert.match(rig[0], /^The rig: 1 of 3 ready · 1 to look at · 1 problem \(checked \d\d:\d\d:\d\d\)$/);
+  assert.match(rig[0], /^The rig: 1 of 3 ready · 1 to look at · 1 problem \(as of \d\d:\d\d:\d\d\)$/);
   assert.equal(rig[1], '  problem: Lantern: not answering (last heard 2 min ago) → Check its power, and that it is on the show’s Wi-Fi.');
   assert.equal(rig[2], '  to look at: The show is saved: 3 unsaved changes → Save (⌘S).');
   assert.equal(rig[3], '  ready: Backups are on: every 5 minutes');
@@ -351,6 +351,11 @@ test('the built-in helper: a device from a model named in words, a cue for its c
   assert.match((await h.ask('add a cue that sends strobe to Lantern')).said, /Lantern has no command “strobe”\. It has: Look, Colour, Level/);
   assert.match((await h.ask('add a cue that sends identify to the fridge')).said, /no device called “the fridge”\. It has: Lantern, Lighting desk, Fog/);
   assert.match((await h.ask('add a cue that sends effect strobe to lantern')).said, /That would not send/);
+  // a command named in several words ("Fire cue", as the suggestion says it): its values are the ones after the whole name
+  assert.match((await h.ask('Add a cue that sends Fire cue to Lighting desk.')).said, /GO on it sends \/eos\/cue\/1\/1\/fire/);
+  d.accept(d.proposal!.id);
+  assert.equal(d.doc.lists[0].cues.at(-1)!.args, undefined);
+  assert.match((await h.ask('add a cue that sends fire cue 2 14 to lighting desk')).said, /GO on it sends \/eos\/cue\/2\/14\/fire/);
 });
 
 test('the built-in helper: props found, readiness, why a device is quiet, firmware, the hand-over, and its honest list', async () => {

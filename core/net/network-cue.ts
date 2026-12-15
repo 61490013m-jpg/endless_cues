@@ -8,6 +8,8 @@
  *   a duration, no token           the message is sent again `fps` times a second for that long (QLab's "Resend":
  *                                  for a device that must be told continuously, or might miss one)
  *   #v# in the message             a value from `fadeFrom` to `fadeTo` along `curve` (QLab's 1D fade)
+ *   Fade from or Fade to, no #v#   the same, the value added as the message's last argument: what a person filling
+ *                                  in Fade from, Fade to and Duration expects to arrive (#v# puts it anywhere else)
  *   #x# and #y# in the message     a point moving along `path`, "x,y x,y …" (QLab's 2D fade); with `pathLoop`
  *                                  it goes round until the cue is stopped
  *
@@ -71,6 +73,16 @@ function plan(cue: NetworkCueLike) {
   const total = Number(cue.duration) || 0;
   const rate = Math.max(1, Math.min(MAX_RATE, Number(cue.fps) || DEFAULT_RATE));
   if (format !== 'osc') return { total: 0, rate, loop: false, at: () => text };
+  let text2 = text;
+  if (fades(cue) && !text.includes('#v#') && !/#[xy]#/.test(text) && text.trim()) text2 = `${text.trimEnd()} #v#`;
+  return planOf(text2, cue, total, rate);
+}
+/** Whether a Network cue has a value to fade (Fade from or Fade to filled in). */
+function fades(cue: NetworkCueLike) {
+  const set = (v: unknown) => v !== undefined && v !== null && v !== '';
+  return set(cue.fadeFrom) || set(cue.fadeTo);
+}
+function planOf(text: string, cue: NetworkCueLike, total: number, rate: number) {
   const hasV = text.includes('#v#'), hasXY = text.includes('#x#') || text.includes('#y#');
   if (!hasV && !hasXY) return { total, rate, loop: false, at: () => text };
   const shape = CURVES[cue.curve as string] || CURVES.linear;
@@ -92,4 +104,4 @@ function plan(cue: NetworkCueLike) {
   };
 }
 
-export { plan, parsePath, along, CURVES, DEFAULT_RATE, MAX_RATE };
+export { plan, fades, parsePath, along, CURVES, DEFAULT_RATE, MAX_RATE };

@@ -4,7 +4,7 @@
 // the inspector draws a cue from core/show/cue-types.ts. This file also has the Device cue's part of the inspector.
 // Nothing here holds show state: a device changes through `device.add` / `device.set` / `device.remove`, a tick and
 // a Try are host commands, and what is kept in this view is only what is selected and what is typed but not yet sent.
-import { html, useState, useEffect, useRef, ec, cmd, edit, setCue, cx, keys, nextNumber, t, tn, inSentence } from './lib.js';
+import { html, useState, useEffect, useRef, ec, cmd, edit, setCue, cx, keys, nextNumber, relTime, t, tn, inSentence } from './lib.js';
 import { TextBox } from './Inspector.js';
 import { Was } from './Sidebar.js';
 import { overrideLabel } from './Settings.js';
@@ -191,6 +191,9 @@ export function Rig({ s, info, byId, sel, list, editMode, say, reveal, saveVersi
   openSettings: (section: string) => void; openDrawer: (drawer: string) => void; openCheck?: (() => void) | null }) {
   const rig = (s.rig || {}) as RigView;
   const items = rig.items || [], live = rig.devices || {}, sum = rig.summary || {};
+  // (how long ago the rows were worked out, in words, kept true while the page sits still: any change pushes them afresh)
+  const [, tick] = useState(0);
+  useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 20000); return () => clearInterval(id); }, []);
   const devices = devicesOf(s), checks = checksOf(s), ticks = rig.ticks || {};
   const [picked, setPicked] = useState<string | null>(null);       // the device whose editor is open
   const [naming, setNaming] = useState<string | null>(null);       // the device just added: its name takes the keyboard, once
@@ -300,7 +303,7 @@ export function Rig({ s, info, byId, sel, list, editMode, say, reveal, saveVersi
       <div class="rig-head" data-rig-verdict=${verdict[0]}>
         <${Mark} state=${verdict[0]} big />
         <div class="rv"><h2>${verdict[1]}</h2>
-          <div class="rsum" data-rig-summary title=${sum.text || ''}>${counts.length ? counts.join(' · ') : t('Add a sound, a device or a line to check before the show')}${sum.at ? html`<span class="dim"> · ${t('checked {time}', { time: hhmmss(sum.at) })}</span>` : null}</div></div>
+          <div class="rsum" data-rig-summary title=${sum.text || ''}>${counts.length ? counts.join(' · ') : t('Add a sound, a device or a line to check before the show')}${sum.at ? html`<span class="dim" title=${hhmmss(sum.at)}> · ${t('checked {time}', { time: relTime(sum.at) })}</span>` : null}</div></div>
         <button class="btn small" data-rig-check onClick=${check} title=${t('Ask every device and look at every file and output again')}>${t('Check everything')}</button>
       </div>
       ${needs.length ? html`<div class="rig-group needs" data-rig-group="needs">
@@ -345,7 +348,7 @@ export function Rig({ s, info, byId, sel, list, editMode, say, reveal, saveVersi
       </div>` : null}
     </div>
     ${device ? html`<${DeviceEditor} key=${device.id} d=${device} live=${live[device.id] || {}} s=${s} info=${info} byId=${byId} editMode=${editMode} say=${say} naming=${naming === device.id} named=${() => setNaming(null)} unsaved=${unsaved(device.id)}
-      tryIt=${tryIt} addCue=${addCue} askDevice=${askDevice} close=${() => setPicked(null)} openDrawer=${openDrawer} openFirmware=${() => setFirmware(device.id)} />` : null}
+      tryIt=${tryIt} addCue=${addCue} askDevice=${askDevice} close=${() => setPicked(null)} renamed=${(id: string) => setPicked(id)} openDrawer=${openDrawer} openFirmware=${() => setFirmware(device.id)} />` : null}
     ${firmware && devices.some((d) => d.id === firmware) ? html`<${Firmware} d=${devices.find((d) => d.id === firmware)} s=${s} info=${info} say=${say} close=${() => setFirmware(null)} openDrawer=${openDrawer} />` : null}
   </div>`;
 }
@@ -358,14 +361,17 @@ function paramTitle(p: DeviceParam) {
   const name = p.label || p.key, limits = p.kind === 'number' && (p.min !== undefined || p.max !== undefined) ? t('{name} ({min} to {max})', { name, min: String(p.min ?? '…'), max: String(p.max ?? '…') }) : name;
   return p.help ? `${limits}: ${p.help}` : limits;
 }
-/** One control for a parameter's value, by its kind. What is typed is this view's until Try or +cue sends it. */
+/** One control for a parameter's value, by its kind, with its name before it. What is typed is this view's until
+ *  Try or +cue sends it; a parameter with a default shows it as its value (what is sent when nothing is typed). */
 function ParamBox({ p, value, onChange }: { p: DeviceParam; value: unknown; onChange: (value: string) => void }) {
   const title = paramTitle(p);
-  if (p.kind === 'enum') return html`<select class="pv" title=${title} value=${String(given(value) ? value : p.default ?? '')} onChange=${(ev: Event) => onChange((ev.target as HTMLSelectElement).value)}>${(p.options || []).map((o) => html`<option value=${String(o)}>${String(o)}</option>`)}</select>`;
-  return html`<${TextBox} mono value=${value ?? ''} placeholder=${String(p.default ?? p.key)} style=${p.kind === 'number' ? 'width:50px' : 'width:110px'} onCommit=${onChange} />`;
+  const box = p.kind === 'enum'
+    ? html`<select class="pv" title=${title} value=${String(given(value) ? value : p.default ?? '')} onChange=${(ev: Event) => onChange((ev.target as HTMLSelectElement).value)}>${(p.options || []).map((o) => html`<option value=${String(o)}>${String(o)}</option>`)}</select>`
+    : html`<${TextBox} mono value=${given(value) ? value : p.default ?? ''} placeholder=${p.default === undefined ? p.label || p.key : ''} style=${p.kind === 'number' ? 'width:50px' : 'width:110px'} onCommit=${onChange} />`;
+  return html`<label class="pb" title=${title}><span class="pl">${p.label || p.key}</span>${box}</label>`;
 }
 
-function DeviceEditor({ d, live, s, info, byId, editMode, say, naming, named, unsaved, tryIt, addCue, askDevice, close, openDrawer, openFirmware }: { d: Device; live: DeviceNow; s: State; info: Info; byId: CueIndex; editMode: boolean; say: Say;
+function DeviceEditor({ d, live, s, info, byId, editMode, say, naming, named, unsaved, tryIt, addCue, askDevice, close, renamed, openDrawer, openFirmware }: { d: Device; live: DeviceNow; s: State; info: Info; byId: CueIndex; editMode: boolean; say: Say; renamed: (id: string) => void;
   naming: boolean; named: () => void; unsaved: Unsaved | null; tryIt: (d: Device, c: DeviceCommand, vals?: Vals) => Promise<{ held: boolean; at: number } | null>; addCue: (d: Device, c: DeviceCommand, vals?: Vals) => unknown;
   askDevice: (d: Device) => unknown; close: () => void; openDrawer: (drawer: string) => void; openFirmware: () => void }) {
   const R: DeviceTables = info.rig || {};
@@ -452,7 +458,7 @@ function DeviceEditor({ d, live, s, info, byId, editMode, say, naming, named, un
   return html`<div class="rig-editor" ref=${root} data-rig-editor=${d.id}>
     <div class="re-head">
       <button class="btn ghost small back" onClick=${close}>‹ ${t('The rig')}</button>
-      <div class="nm" data-rig-name title=${d.name}>${editMode ? html`<${TextBox} value=${d.name} placeholder=${t('Its name')} onCommit=${(v: string) => String(v).trim() && set({ name: String(v).trim() }, 'device name')} />` : html`<b>${d.name}</b>`}</div>
+      <div class="nm" data-rig-name title=${d.name}>${editMode ? html`<${TextBox} value=${d.name} placeholder=${t('Its name')} onCommit=${(v: string) => { if (!String(v).trim()) return; edit([{ op: 'device.set', id: d.id, ref: 'renamed', props: { name: String(v).trim() } }], 'device name').then((r) => { const id = r && r.refs && r.refs.renamed; if (id && id !== d.id) renamed(id); }); }} />` : html`<b>${d.name}</b>`}</div>
       ${editMode ? html`<select class="kind" title=${helpOf(field('kind').help)} value=${d.kind || 'other'} onChange=${(ev: Event) => set({ kind: (ev.target as HTMLSelectElement).value }, 'kind')}>${(R.kinds || [d.kind || 'other']).map((k) => html`<option value=${k}>${t(k)}</option>`)}</select>` : html`<span class="badge">${t(d.kind || 'other')}</span>`}
       <button class="btn ghost small icon x" onClick=${close} title=${t('Close')}>×</button>
     </div>
@@ -602,7 +608,7 @@ export function DeviceCueField({ f, cues, s, pending }: { f: { key: string; kind
           : html`<div class="rig-args">${k.params.map((p) => html`<div class="arg" key=${p.key} title=${paramTitle(p)}>
               <span class="al">${k.fade === p.key && first.fadeTo !== undefined && first.fadeTo !== null ? t('{name}: from', { name: p.label || p.key }) : p.label || p.key}</span>
               ${p.kind === 'enum' ? html`<select value=${String(given(args[p.key]) ? args[p.key] : p.default ?? '')} onChange=${(ev: Event) => setArg(p.key, (ev.target as HTMLSelectElement).value, p)}>${(p.options || []).map((o) => html`<option value=${String(o)}>${String(o)}</option>`)}</select>`
-                : html`<${TextBox} mono value=${args[p.key] ?? ''} placeholder=${String(p.default ?? '')} onCommit=${(v: string) => setArg(p.key, v, p)} />`}</div>`)}
+                : html`<${TextBox} mono value=${given(args[p.key]) ? args[p.key] : p.default ?? ''} onCommit=${(v: string) => setArg(p.key, v, p)} />`}</div>`)}
             <div class="sends mono" title=${t('What it sends')}><span class="dim">${t('sends')}</span> ${messageOf(k, args)}</div></div>`;
   }
   const label = f.kind === 'args' ? t('Values') : t(f.label);

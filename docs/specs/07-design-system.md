@@ -48,7 +48,8 @@ There are three themes. Only colours, fonts and the wash change; sizes, spacing 
 | `--wash-filter` | `saturate(1.05) brightness(0.55) contrast(1.15)` | `saturate(0.7) brightness(0.5)` | (inherits LAB's; unused) |
 | `--slab-image` | `images/table-pewter.webp` | `none` | `none` |
 | `--slab-mix` | `88%` | `82%` | `100%` |
-| `--sheet-mix` | `84%` | `80%` | `100%` |
+| `--text-mix` | `94%` | `90%` | `100%` |
+| `--sheet-mix` | `90%` | `86%` | `100%` |
 | `--font` | `'Jost', 'Avenir Next', 'Segoe UI', system-ui, sans-serif` | as LAB | `-apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif` |
 | `--display` | `'Bricolage Grotesque', var(--font)` | as LAB | `var(--font)` |
 
@@ -56,11 +57,11 @@ In LAB the whole room is warm, so `--standby` is pushed to a clear yellow well a
 
 ### The wash, slabs and the sheet
 
-One image sits under every surface: `.wash`, a fixed layer behind the app showing `--wash-image` at `--wash-position`, at opacity `--wash` through `--wash-filter`, vignetted into `--bg-0`. Chrome panels (title bar, masthead, toolbar, inspector, sidebar, drawers, playing strip, footer, the list's header) are **slabs**: `--bg-1` at `--slab-mix` opacity over `--slab-image` (a grain, tiled 900 px wide). The cue list is a **sheet**: `--bg-0` at `--sheet-mix`, nearly solid, because a dense table of numbers has to read first. GRAPHITE sets the wash to 0 and both mixes to 100%, which makes every surface flat.
+One image sits under every surface: `.wash`, a fixed layer behind the app showing `--wash-image` at `--wash-position`, at opacity `--wash` through `--wash-filter`, vignetted into `--bg-0`. Chrome panels (title bar, masthead, toolbar, inspector, sidebar, drawers, playing strip, footer, the list's header) are **slabs**: `--bg-1` at `--slab-mix` opacity over `--slab-image` (a grain, tiled 900 px wide). Where text is read (the inspector, the side panel, a drawer, the playing strip) a slab is more solid, at `--text-mix`: the same picture, quieter under the words. The cue list is a **sheet**: `--bg-0` at `--sheet-mix`, nearly solid, because a dense table of numbers has to read first. GRAPHITE sets the wash to 0 and both mixes to 100%, which makes every surface flat.
 
 ### Cue label colours are labels, not states
 
-A cue's `color` is one of `none, red, orange, yellow, green, teal, blue, purple, pink, grey`, drawn from a separate set of tokens that is the same in every theme: `--c-red #e5484d`, `--c-orange #f08a3c`, `--c-yellow #e6c229`, `--c-green #46b56c`, `--c-teal #2bb3a8`, `--c-blue #4a8fe8`, `--c-purple #9a6be0`, `--c-pink #e069a8`, `--c-grey #7b828c`. The inspector and the list's right-click menu offer six (`PALETTE`: none, red, orange, yellow, green, blue) and "…", which opens the system's colour wheel for any other; a colour chosen there is kept as `#rrggbb` and drawn as chosen, and the other names (teal, purple…, from older shows and QLab) stay valid (`cleanColor` in `core/show/cue-types.ts`, `colorCss` in `app/renderer/tidy.ts`). It appears in exactly two places: a 3 px bar at the row's left edge (`.swatch`) and the picker in the inspector. It never tints the row, the text or a status mark, so a red label cannot be mistaken for a broken cue.
+A cue's `color` is one of `none, red, orange, yellow, green, teal, blue, purple, pink, grey`, drawn from a separate set of tokens that is the same in every theme: `--c-red #e5484d`, `--c-orange #f08a3c`, `--c-yellow #e6c229`, `--c-green #46b56c`, `--c-teal #2bb3a8`, `--c-blue #4a8fe8`, `--c-purple #9a6be0`, `--c-pink #e069a8`, `--c-grey #7b828c`. The inspector and the list's right-click menu offer six (`PALETTE`: none, red, orange, yellow, green, blue) and "…", which opens the system's colour wheel for any other; a colour chosen there is kept as `#rrggbb` and drawn as chosen, and the other names (teal, purple…, from older shows and QLab) stay valid (`cleanColor` in `core/show/cue-types.ts`, `colorCss` in `app/renderer/tidy.ts`). It appears in exactly two places: a band down the row's left edge (`.swatch`: 5 px solid, clear of the 3 px standby rule there, fading out across the 34 px status column; 9 px once the cue has played and shows its second colour) and the picker in the inspector. It never tints the name, the numbers, the rest of the row or a status mark, so a red label cannot be mistaken for a broken cue.
 
 ## 2. Type, numbers, sizes
 
@@ -177,6 +178,12 @@ takes the rest, never less than its header and four rows (`--list-min`). In a sh
 first (down from 268 px; its body scrolls). Under 760 px of list, its fixed columns narrow so the name keeps room. In
 the side panel, Active cues scrolls in its own space, so the resident and the mixer never lie over it.
 
+The centre never goes under 440 px. With a drawer open the side panel gives up some of its width (290 px, the
+mixer's three knobs still in a row) and the drawer takes 320 to 400 px; in a window under 1280 px wide there is no
+room for three columns, and the drawer (340 px) lies over the side panel instead of taking the list's width (closing
+it brings the mixer back). The side panel's width never changes as cues start and stop. A narrow network monitor puts
+each message on a line of its own, the whole width, so a long address wraps once rather than into a column of letters.
+
 On macOS the title bar leaves 84 px for the window's own buttons (`.mac .titlebar`); on Windows and Linux the native frame and menu bar stay. Settings is a modal over a blurred scrim; toasts float above the footer.
 
 ## 4. Components
@@ -189,6 +196,7 @@ Live when that view is switched on (`.tabs-main`, `[data-tabs]`, each `[data-tab
 - **Edit** is the cue list in Edit mode; **Show** is the cue list in Show mode; **Rig** and **Live** are pages.
   Choosing Edit or Show sets the mode (the host's `mode`); choosing Rig or Live keeps whichever mode the app is in.
   So the Rig opened from Show is under Show mode's locks, and only Edit unlocks.
+- Leaving Show mode while anything is playing (a sound, a wait, a fade) asks first, in the toolbar's place: "Leave Show mode?" with **Stay in Show mode** (primary) and **Leave Show mode**; nothing takes the keyboard, so Space is still GO, and unanswered it goes after 10 s with Show mode kept. With nothing playing, Edit is one click. Going into Show mode with something on the Rig not ready says so in one notice line ("Show mode. Not ready on the Rig: ETC Eos (not answering)."); it does not stop it.
 - The tab on is raised (`--bg-1` with a ring). The Show tab is drawn in standby colours: filled with `--standby-wash`
   when it is the page, and its word stays yellow while Show mode holds on another tab. In Show mode a 2 px
   `--standby` rule runs under the whole title bar. Colour still means one thing: yellow is standby.
@@ -206,7 +214,7 @@ only while that module is switched on.
 ### Masthead
 
 - **GO button** (148 × 84, radius 12): `--go` border and text on `--go-wash` when a cue stands by; filled `--go` with `--on-go` text while pressed and for 120 ms after any GO (`.flash`); grey border and `--text-3` text at the end of the list (`.idle`). `.go-btn.locked` (danger) is defined in the CSS but nothing applies it. The button never takes focus (`mousedown` is prevented).
-- **Standby display**: a small label ("Standing by" / "End of list"), with warnings in `--standby` beside it ("DISARMED — this GO will skip it", "LOADED TO …") and, for a Light cue, the call to make; the cue's number (mono, `--standby`) and name; then its notes, or if it has none, "then <next cue>".
+- **Standby display**: a small label ("Standing by" / "End of list"), with warnings in `--standby` beside it ("DISARMED · GO skips to 6 Door slam": a disarmed cue standing by is gone past, with any disarmed cues after it, and the cue this GO fires is named; "LOADED TO …") and, for a Light cue, the call to make; the cue's number (mono, `--standby`) and name; then its notes, or if it has none, "then <next cue>".
 - **Transport**: show clock (only once the show has started), **Panic** large (danger text, `--h-l`, 176 px), and under it small: Pause all (becomes "Resume all" in standby colours while anything is paused), Fade all, and in Edit mode only Reset (asks "Sure? Reset" in standby colours if sound is playing; a second click within 3 s does it).
 
 ### Toolbar (Edit mode)
@@ -252,7 +260,7 @@ The status column shows one mark, in this order of precedence: problem, paused, 
 
 ### Playing strip
 
-Appears between the list and the inspector while any sound plays. It shows the selected cue's sound if it is playing, otherwise the longest sound running. Header: a dot (`--go`, or `--standby` when paused), top-level number and name, a "⟳ HOLDING" chip in standby while a section is held, position / length in mono (with the bar.beat count in `--text-2` before it when the sound has a tempo), Pause and Stop. The waveform has a light line at each bar when there is a tempo. Under it, one row of small controls (`.ptools`): Loop 1 2 4 8 bars (a tempo only; replaced by a standby "Let go" while a loop is held or armed), a button per marker, the marked place with Skip and Fade to, and at the right "Find the tempo" (no tempo only) and More. More folds out a second row: shorter loops (or loops in seconds), "+ here", "on the bar". A sound with no tempo shows nothing of bars. The row wraps in a narrow window.
+Appears between the list and the inspector while any sound plays. It shows the selected cue's sound if it is playing, otherwise the longest sound running. Header: a dot (`--go`, or `--standby` when paused), top-level number and name, a "⟳ HOLDING" chip in standby while a section is held, position / length in mono (with the bar.beat count in `--text-2` before it when the sound has a tempo), Pause and Stop. The waveform has a light line at each bar when there is a tempo. Under it, one row of small controls (`.ptools`): Loop 1 2 4 8 bars (a tempo only; replaced by a standby "Let go" while a loop is held or armed), a button per marker (or, with no place marked, "Click the waveform to mark a place to skip to"), and at the right "Find the tempo" (no tempo only) and More. More folds out a second row: shorter loops (or loops in seconds), "+ here", "on the bar". A sound with no tempo shows nothing of bars. A sound with no tempo of its own, playing in a group beside one that has (a track and its click), is drawn with that one's bars, and a dim "Bars from {cue}" in the header says so; it has no "Find the tempo". The row wraps in a narrow window. A click on the waveform marks a place (◆ and its time) and never moves the sound; what to do with it is drawn on the waveform beside the mark, as the next step: **Skip ▸** (primary), **Fade to** and ×, in buttons 26 px tall in a box ringed in `--accent` (on the mark's left once it is past 60% of the way). In Show mode the header's position, the time left (`−m:ss.t`, Show mode only) and the bar.beat count are `--fs-xl` 600 in `--text-0`, as large as the standby, and 34 px with Appearance ▸ Large; the Active cues' time left is `--fs-l` there too.
 
 ### Waveform and loop lane
 
@@ -270,7 +278,7 @@ Clicking a block arms it, disarms it, or lets go, according to where the track i
 
 ### Inspector (Edit mode)
 
-Up to 268 px tall (less in a short window: see Layout). Tabs: Basics, then the cue type's own tab, then "Time & Loops" for a single Audio cue; the active tab has a 2 px accent underline. The right of the tab row says what the selection is (glyph and summary, or "N cues selected") and has Audition. The body is a form in auto-filling columns (minimum 250 px), label 96 px then control. Fields are drawn from the cue-type table by `kind`:
+Up to 268 px tall (less in a short window: see Layout). Tabs: Basics, then the cue type's own tab, then "Time & Loops" for a single Audio cue; the active tab has a 2 px accent underline. The tab chosen stays as the selection moves, and the body opens where that tab was last scrolled to for that type of cue. A sound's own tab (Audio, Mic) starts with its file, Level, Pan, Bus and **Plays to** (its bus and that bus's pair or its own outputs, and the device, in one line, with *Change…* opening its own outputs under More); an Audio cue's waveform comes after them. Time & Loops starts with Start · End, the loop switch and the play count, then the waveform. A MIDI cue's tab has a form above its text line for the kinds most sent (Show Control: command, cue, list, path, device ID, command format; a note; a program change; a control change), each box writing the line and the line filling the boxes, and under it the bytes it sends (or why none can be). What is wrong with the selection is said in lines at the head of the form; a line that goes while the cue is being filled in keeps its place, empty, until another cue is chosen, so nothing under it moves. A click on a field's name puts the keyboard in its box; Enter after a click anywhere in the inspector or a side panel is never the list's Rename. The right of the tab row says what the selection is (glyph and summary, or "N cues selected") and has Audition. The body is a form in auto-filling columns (minimum 250 px), label 96 px then control. Fields are drawn from the cue-type table by `kind`:
 
 | Kind | Control |
 |---|---|
@@ -282,7 +290,7 @@ Up to 268 px tall (less in a short window: see Layout). Tabs: Basics, then the c
 | `cue` | Select of eligible cues, "number · name". |
 | `bus`, `patch` | Select from the show's buses / network patches. |
 | `levels` | One mono box per bus. |
-| `markers`, `regions`, `envelope`, `automation` | Not in the form: on the Time & Loops tab, drawn on the waveform (`WaveEdit.ts`): markers in a strip above it and loop regions in the lane above that, both dragged where they go; the lines over it, chosen in its lane picker. The chips below it are the same markers and regions, typed. |
+| `markers`, `regions`, `envelope`, `automation` | Not in the form: on the Time & Loops tab, drawn on the waveform (`WaveEdit.ts`): markers in a strip above it and loop regions in the lane above that, both dragged where they go; the lines over it, chosen in its lane picker. A point under the pointer shows its time and value; one point selected has them as two boxes beside the lane picker, typed (a time past another point's reorders them); a click beside the line says to click on the line to add a point. The chips below it are the same markers and regions, typed. |
 | `shape` | A select (Linear, S-curve, Custom) and the curve drawn beside it; a custom curve's points are added, dragged and removed there (`Curves.ts`). |
 
 Fields marked `advanced` fold under "More (N)". Pre-wait is on Basics only while a selected cue has one; Post-wait only while one has it or is set to auto-continue (the only time it matters); otherwise both are under More. With several cues selected, a field whose values differ shows "(mixed)" and an edit applies to all. Problems of the selected cues are boxes at the top: danger wash for errors, standby wash for warnings.
@@ -292,11 +300,11 @@ Fields marked `advanced` fold under "More (N)". Pre-wait is on Basics only while
 - **Active cues.** With nothing playing, the panel's head says "Nothing playing" in `--text-2` and there is nothing under it; the mixer stays where it is either way, so it never moves under a hand when a cue starts. One block per running sound: number, name, time remaining (`−m:ss.t`; elapsed with `⟳` for a loop), a 4 px bar in `--go` (`--standby` when paused) that skips on click, pause and stop buttons, a "⟳ holding" chip, and the level in mono (`−∞ → −6 dB` while fading). Waits and fades are slimmer rows: waits in `--standby`, fades in `--text-1`.
 - **Network.** Hidden until this viewer asks for it (⋯ ▸ Network in the Side Panel, kept in this window's storage): the last four Network cue sends, mono; a failed one in `--danger` with `✕`.
 - **The resident.** "Ask the assistant ⌘K" with QIRX-G's head before it, 18 px tall (about the words' height).
-- **Mixer.** A round knob per bus and nothing beside it: drag (Shift: finer) or scroll; double-click (on the knob or its value) types a level; ⌥-click sends it to 0 dB; Tab reaches it, and then ↑ ↓ step 1 dB (Shift 0.5) and Enter types. Then Master (bold): name 74 px, fader, value 48 px (mono). The fader is a 10 × 20 px light thumb over a 6 px meter; range −60 to +12 dB with more travel near the top, 0.5 dB steps, a tick at 0 dB, double-click for 0 dB. Meter colour runs `--go` to 78% of the travel, `--standby` to 94%, `--danger` above. The Master shows two thin meters (left and right). A `LIMIT` badge turns `--danger` while the safety limiter is reducing.
+- **Mixer.** A round knob per bus and nothing beside it: drag (Shift: finer) or scroll; double-click (on the knob or its value) types a level; ⌥-click sends it to 0 dB; Tab reaches it, and then ↑ ↓ step 1 dB (Shift 0.5) and Enter types. Then Master (bold): name 74 px, fader, value 48 px (mono). The fader is a 10 × 20 px light thumb over a 6 px meter; range −60 to +12 dB with more travel near the top, 0.5 dB steps, a tick at 0 dB, double-click for 0 dB. Meter colour runs `--go` to 78% of the travel, `--standby` to 94%, `--danger` above. The Master shows two thin meters (left and right). A `LIMIT` badge turns `--danger` while the safety limiter is reducing. **In Show mode the mixer is locked** like the rest of editing (`[data-mixer-locked]`): the knobs and Master are drawn greyed, still showing their levels and meters, and take no drag, scroll, key or double-click; Defaults and the ↺ beside a pending level are disabled, and "LOCKED" stands in the head. Rec stays live: recording the outputs never changes what is heard, and a performance is often recorded from Show mode. Panic, Fade all, a row's level and Mix cues still move the sound. (The web remote's faders, a deliberate hand from the house, are not locked.)
 
 ### Drawers
 
-A 400 px column to the right of the sidebar: a 40 px header, a scrolling body, an optional composer.
+A column of 320 to 400 px to the right of the sidebar (over it, 340 px, in a window under 1280 px: see Layout): a 40 px header, a scrolling body, an optional composer.
 
 - **Assistant.** One scroller: the drawer's body (the review card and a file's text in it grow, nothing scrolls inside
   them). A model's name in the head is shown as written, not in capitals. The asks are ordinary `.btn`s that hold a
@@ -317,7 +325,7 @@ The Rig tab in the title bar (see Title bar for its dot and for how it keeps Sho
   height and indent, the mark `●` (it answered) or `○` (a sender), its button at the right. The checklist with no lines is one input whose placeholder says what it is for.
 - **The device editor** (`.rig-editor`): a slab beside the list, 400 px wide, 360 px when the page is under 900 px
   (so at 1480 with a drawer open both fit); under 720 px it takes the list's place and its close button becomes
-  "‹ The rig". Head: the name (a text box, 14 px semibold), the kind. Fields are a 96 px label and a control, as the inspector's. The state is a bordered line with the mark. A command is one row (name, cut with its title; a control per value: number 50 px, text 110 px, a select for a choice; *Try*, *+cue*, and a pencil that opens the command's own settings in place), and under it in mono the exact message it sends, cut with its title. "Held back" and Show mode are said in a `--standby-wash` note above the commands, in words.
+  "‹ The rig". Head: the name (a text box, 14 px semibold), the kind. Fields are a 96 px label and a control, as the inspector's. The state is a bordered line with the mark. A command is one row (name, cut with its title; a control per value, each after its own name in `--text-2` (a parameter with a default shows it as its value, not as a placeholder): number 50 px, text 110 px, a select for a choice; *Try*, *+cue*, and a pencil that opens the command's own settings in place), and under it in mono the exact message it sends, cut with its title. "Held back" and Show mode are said in a `--standby-wash` note above the commands, in words.
 - **Controls stay where they are.** The "Is it there" row keeps the height of its second line whichever way is chosen; a command's own settings open under it and move nothing above.
 
 ### Settings modal
@@ -365,7 +373,7 @@ Footer (26 px, `--text-2`): cue count; "✕ N broken" in danger and "▲ N warni
 
 **Don't**
 
-- Don't tint a row, a name or a status mark with a cue's label colour.
+- Don't tint a row, a name or a status mark with a cue's label colour (its band at the left edge is the one place it is drawn).
 - Don't use `--go`, `--standby` or `--danger` for emphasis or decoration; `--accent` is the only one that may mark "this is the thing to press".
 - Don't let a control keep focus after a click, and don't bind Space, Esc or the arrows on a component.
 - Don't hold show data in component state or `localStorage`.
@@ -381,6 +389,6 @@ The mixer's bus levels are round knobs, side by side (`Knob` in `Sidebar.ts`): d
 
 Every knob is drawn by one face (`DialFace` in `Knob.ts`): a track from 7 o'clock round to 5, an arc from the setting's origin (0 for a gain or a pitch, else the bottom of the range), a needle. The sound-design devices use `ParamKnob` (the same file): the setting's short name above, its value and unit below; drag up or down (Shift: ten times finer), scroll, or the arrow keys; double-click the dial for the default, double-click the value to type one ("1.8k", "350 ms", "30%"). A frequency, a long time or a ratio turns along a ratio, a level or a mix along a line (`dial.ts`, unit-tested in `test/dial.test.ts`).
 
-The Sound design tab is a rack (`SoundDesign.ts`): one device per tool in use, left to right in the order they run, scrolling sideways inside the tab when they do not fit. A device's title bar has its power button (`--accent` when on: "switched on"), its name, ‹ › for the settings beyond its first four knobs, and × to remove it. A device that is off is dimmed and keeps its settings. A device changed since the save carries the `--standby` dot and border; a knob changed, its ring and name. Bypass lit in `--standby` (the whole chain out: a state to notice), Tail in `--accent`. The add list and the presets list are popovers that close on a click outside them, never on Esc (Esc is Panic).
+The Sound design tab is a rack (`SoundDesign.ts`): one device per tool in use, left to right in the order they run, scrolling sideways inside the tab when they do not fit. A device's title bar has its power button (`--accent` when on: "switched on"; the EQ's too, its bands kept in the cue's `eqOff` while it is off), its name, ‹ › for the settings beyond its first four knobs, and × to remove it. A device that is off is dimmed and keeps its settings. A device changed since the save carries the `--standby` dot and border; a knob changed, its ring and name. Bypass lit in `--standby` (the whole chain out: a state to notice), Tail in `--accent`. The add list and the presets list are popovers that close on a click outside them, never on Esc (Esc is Panic).
 
 On a playing track's waveform a click leaves a marker (`.pin`, `--accent`) with its time. Skip jumps to it, Fade to crossfades to it inside the track over 1.5 s, and the marker stays until Clear, so Skip again returns to the same place.

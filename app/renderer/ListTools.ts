@@ -56,7 +56,8 @@ export function routeOf(c: Cue, s: State): { text: string; ok: boolean; why: str
 export function RowLive({ id, c, s, a, sounding, show }: { id: string; c: Cue; s: State; a: Active | null | undefined; sounding: boolean; show: boolean }) {
   const e = s.engine;
   const kids = (e.active as Active[]).filter((x) => x.kind === 'audio' && (x.id === id || x.parent === id));
-  const fading = kids.some((x) => x.fadingTo != null);
+  // (on its way out: fading to silence. A level moving anywhere else, a duck coming back, is not "fading out")
+  const fading = kids.some((x) => x.fadingTo != null && x.fadingTo <= -60);
   const stop = (ev: MouseEvent) => {
     ev.stopPropagation(); ev.preventDefault();
     if (ev.altKey || fading || !kids.length) cmd({ op: 'stop', id });

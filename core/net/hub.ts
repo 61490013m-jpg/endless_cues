@@ -11,7 +11,12 @@
  * with who and when), and each patch can say how it is doing: sent, failed, connected, answering.
  * That is the difference between "the cue fired" and "the desk heard it".
  *
- * UDP patches share one socket. A TCP patch keeps a connection open and reconnects by itself;
+ * Each place a UDP patch sends to has a socket of its own, connected to it: then the system says when nothing is
+ * listening there (the "port unreachable" a computer answers, as ECONNREFUSED, a moment after the send), which a
+ * shared socket is never told; the message is marked failed when it is. What cannot be known is said too: plain UDP
+ * to something that has never answered was sent, and nothing can say whether it arrived. Answers are heard on that
+ * socket, from the address and port sent to (a device answering from another port answers to a reply port of its
+ * own, `listenPort`, or to the input port). A TCP patch keeps a connection open and reconnects by itself;
  * messages are framed with SLIP (OSC 1.1) or a length prefix (OSC 1.0), per patch. A patch may
  * have more destinations than one (a main and a backup desk): a message goes to each. A
  * destination may name the network interface it leaves by, on a computer with two networks.
@@ -21,8 +26,10 @@
  * is, and a few things are done for it that are not done for a patch. Its "are you there?" is sent quietly
  * (`quiet`: not in the monitor), and its answers, or its heartbeat, are kept out of the monitor too, the
  * first after a silence excepted: asked every two seconds, a device would otherwise be all the monitor showed.
- * What arrives on the input port from a device's address is credited to it. `onHeard` tells whoever is
- * keeping count (core/rig/liveness.ts) of everything that arrives.
+ * What arrives on the input port is credited to a device only when it is surely the device's: from the address and
+ * port it is sent to, from a port it was heard saying it is there from, or its own "I am here" (another program on
+ * the same computer is not the device). `onHeard` tells whoever is keeping count (core/rig/liveness.ts) of
+ * everything that arrives. The answers and heartbeats kept out of the monitor are kept apart, for its switch.
  *
  * Plain node, no Electron. `dryRun` (the app's test runs) records everything and opens no socket;
  * `pretendHeard(id, text)` stands in for a device's answer there.
@@ -50,6 +57,14 @@ export type HubReply = (address: string, args?: unknown[], opts?: { port?: numbe
 export interface MonitorEntry {
   dir: 'in' | 'out'; who: string; patch: string | null; text: string; via?: string; from?: { address: string; port: number };
   ok?: boolean; why?: string; label?: string; held?: boolean; learned?: boolean; unused?: boolean; n?: number; at?: number;
+  /** the cue that sent it */
+  cue?: string;
+  /** a few words beside a message that went: "no way to know it arrived", "Desk is not answering" */
+  note?: string;
+  /** an OSC message's type tags, one a argument ("if": an int, then a float) */
+  types?: string;
+  /** an "are you there?", its answer or a heartbeat: shown only when the monitor is asked for them */
+  beat?: boolean;
 }
 /** A line of the monitor as it is kept: numbered, and when. */
 export type Logged = MonitorEntry & { n: number; at: number };
@@ -57,12 +72,17 @@ export type Logged = MonitorEntry & { n: number; at: number };
 export interface Learned { address: string; text: string; from: string }
 type Via = { kind: 'input' | 'reply'; patch?: HubPatch };
 type HeardFn = (msg: OscMessage, from: HubFrom, patch: HubPatch | null, info: { via: string; alive: boolean; at: number }) => void;
+/** A listener on the input port answers true when it acted on a message, a few words when the message was its own and
+ *  it did nothing ("no cue numbered 99"), or nothing when the message is not its business. */
 type MessageFn = (msg: OscMessage, from: HubFrom, reply: HubReply) => unknown;
 interface Stat { sentAt: number; heardAt: number; error: string; lastOut: string; lastIn: string; askedAt: number; aliveAt: number; listenError?: string }
 interface TcpLink { key: string; sock: net.Socket | null; state: string; timer: NodeJS.Timeout | null; patch: string }
+/** A UDP socket connected to one destination: what was last sent on it is what the system's "nothing there" is about. */
+interface UdpLink { key: string; sock: dgram.Socket; ready: boolean; queue: { packet: Buffer; done: (err: Error | null) => void }[]; patch: string; last: MonitorEntry | null; where: string }
 type ErrnoError = NodeJS.ErrnoException;
 
 const MONITOR_MAX = 400;
+const BEATS_MAX = 200;
 const ANSWERING_MS = 6000;
 const RECONNECT_MS = 2000;
 
@@ -83,8 +103,8 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
   let patches: HubPatch[] = [];                 // [{ id, name, host, port, protocol, framing, device, listenPort }]
   let held = '';                    // why nothing is being sent, while an override holds the output back
   let input = { port: 0, listen: false };
-  let udp: dgram.Socket | null = null;                   // the socket UDP patches send from (and hear answers on)
-  const udpOn = new Map<string, dgram.Socket>();          // a local address -> the socket for patches that leave by that interface
+  let udp: dgram.Socket | null = null;                   // the socket an address that is no patch's is asked from (sendTo)
+  const udpLinks = new Map<string, UdpLink>();            // "host:port:iface" -> the socket connected to it
   let inSock: dgram.Socket | null = null, inPort = 0, inError = '';
   let inServer: net.Server | null = null, inTcpError = '';        // the same port over TCP
   const inConns = new Set<net.Socket>();        // the remotes connected to it
@@ -93,8 +113,11 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
   const replySocks = new Map<number, dgram.Socket>();     // listenPort -> socket
   const stat = new Map<string, Stat>();           // patch id -> { sentAt, heardAt, error, lastOut, lastIn }
   const monitor: Logged[] = [];
+  const beats: Logged[] = [];                     // the answers, asks and heartbeats kept out of the monitor
+  const sendsFrom = new Map<string, number>();    // device id -> the port it was heard saying it is there from (on the input port)
   const heardBy = new Set<HeardFn>();        // told of every message that arrives: fn(msg, from, patch | null, { via, alive })
   const listeners = new Set<MessageFn>();
+  const failedBy = new Set<(entry: MonitorEntry) => void>();     // told when a message already sent turns out not to have arrived
   let learner: { resolve: (v: Learned | null) => void; timer: NodeJS.Timeout } | null = null;
   let seq = 0;
 
@@ -106,9 +129,28 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
     if (monitor.length > MONITOR_MAX) monitor.shift();
     changed();
   }
+  function noteBeat(entry: MonitorEntry) {
+    Object.assign(entry, { n: ++seq, at: now(), beat: true });
+    beats.push(entry as Logged);
+    if (beats.length > BEATS_MAX) beats.shift();
+  }
+  const typesOf = (packet: Buffer) => { try { const m = osc.decode(packet); return m ? m.types || '' : ''; } catch { return ''; } };
   // (who sent it: the patch or device at exactly that address and port first, which is what tells two props on one computer apart)
   const patchFrom = (address: string, port: number) => (port && patches.find((p) => p.host === address && Number(p.port) === port)) || patches.find((p) => p.host === address && (!port || Number(p.port) === port || p.protocol === 'udp')) || patches.find((p) => p.host === address) || null;
-  const deviceFrom = (address: string, port: number) => (port && patches.find((p) => p.isDevice && p.host === address && Number(p.port) === port)) || patches.find((p) => p.isDevice && p.host === address) || null;
+  /** The device a message on the input port is from, when that is sure: its address alone is not enough (another
+   *  program on the same computer, a sensor beside a desk, shares it). */
+  function deviceFrom(msg: OscMessage, address: string, port: number): HubPatch | null {
+    const here = patches.filter((p) => p.isDevice && p.host === address);
+    if (!here.length) return null;
+    const exact = here.find((p) => port && (Number(p.port) === port || sendsFrom.get(p.id) === port));
+    if (exact) return exact;
+    // its own "I am here" (an answer or a heartbeat by its pattern): and the port it says so from is remembered
+    const own = here.find((p) => { const a = p.alive; const pattern = a && (a.how === 'ask' ? a.reply : a.how === 'heartbeat' ? a.hears : ''); return !!pattern && osc.matches(pattern, msg.address); });
+    if (own) { if (port) sendsFrom.set(own.id, port); return own; }
+    // a device that says it is there by itself, with no pattern, alone at that address
+    if (here.length === 1 && here[0].alive && here[0].alive.how === 'heartbeat' && !here[0].alive.hears) return here[0];
+    return null;
+  }
   /** Whether a message from a device is its answer to "are you there?", or its heartbeat (and so not for the monitor). */
   function isAlive(patch: HubPatch, msg: OscMessage, s: Stat, t: number): boolean {
     const a = patch.isDevice && patch.alive;
@@ -128,7 +170,7 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
   function heardOne(msg: OscMessage, from: HubFrom, via: Via, reply?: HubReply) {
     // (what arrives on the input port is from whoever sent it: it is not credited to a patch that happens to share its address)
     // (…but a device of the show's rig is: its address is the show's own word for who it is)
-    const patch = via.patch || (via.kind === 'input' ? deviceFrom(from.address, from.port) : patchFrom(from.address, from.port));
+    const patch = via.patch || (via.kind === 'input' ? deviceFrom(msg, from.address, from.port) : patchFrom(from.address, from.port));
     const t = now();
     let alive = false, quiet = false;
     if (patch) {
@@ -139,17 +181,20 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
       s.heardAt = t; s.lastIn = osc.toText(msg); s.error = '';
     }
     const entry: MonitorEntry = { dir: 'in', who: patch ? (via.kind === 'input' ? `${patch.name} (${from.address}:${from.port})` : patch.name) : `${from.address}:${from.port}${from.tcp ? ' (TCP)' : ''}`,   // on the input port the sender is a guess by address: its address is shown too
-          patch: patch ? patch.id : null, text: osc.toText(msg), via: via.kind, from: { address: from.address, port: from.port } };
-    if (quiet) Object.assign(entry, { n: seq, at: t }); else note(entry);
+          patch: patch ? patch.id : null, text: osc.toText(msg), via: via.kind, from: { address: from.address, port: from.port }, types: msg.types || '' };
+    if (quiet) noteBeat(entry); else note(entry);
     for (const fn of heardBy) { try { fn(msg, from, patch, { via: via.kind, alive, at: t }); } catch (err) { log(`a listener failed on ${msg.address}: ${(err as Error).message}`); } }
     if (quiet) changed();
     if (via.kind !== 'input' || alive) return;        // (a device saying it is there is not a command, a trigger or a message to learn)
     // a message being learned (a trigger, a show command's address) is only learned: capturing a desk's "GO" must not GO
     if (learner) { entry.learned = true; const l = learner; learner = null; clearTimeout(l.timer); l.resolve({ address: msg.address, text: osc.toText(msg), from: `${from.address}:${from.port}` }); return; }
     // a listener that acted on it says so (true); a message nothing acted on is marked in the monitor
-    let used = false;
-    for (const fn of listeners) { try { if (fn(msg, from, reply || (() => {})) === true) used = true; } catch (err) { log(`a listener failed on ${msg.address}: ${(err as Error).message}`); } }
-    if (!used) entry.unused = true;
+    let used = false, whyNot = '';
+    for (const fn of listeners) {
+      try { const r = fn(msg, from, reply || (() => {})); if (r === true) used = true; else if (typeof r === 'string' && r && !whyNot) whyNot = r; }
+      catch (err) { log(`a listener failed on ${msg.address}: ${(err as Error).message}`); }
+    }
+    if (!used) { entry.unused = true; if (whyNot) entry.why = whyNot; }
   }
 
   function ensureUdp() {
@@ -167,20 +212,48 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
     if (!hit) throw new Error(t('the network interface {iface} is not on this computer (now)', { iface }));
     return hit.address;
   }
-  /** The UDP socket for one destination: the shared one, or one bound to the interface it names. */
-  function udpFor(dest: HubDestination): dgram.Socket {
-    if (!dest.iface) { ensureUdp(); return udp!; }
-    const local = localOf(dest.iface);
-    let sock = udpOn.get(local);
-    if (!sock) {
-      sock = dgram.createSocket('udp4');
-      udpOn.set(local, sock);
-      sock.on('error', (e) => { log(`udp on ${local}: ${e.message}`); try { sock!.close(); } catch { /* closed */ } if (udpOn.get(local) === sock) udpOn.delete(local); });
-      sock.on('message', (buf, from) => heard(buf, from, { kind: 'reply' }));
-      sock.bind(0, local);
-      sock.unref();
+  /** The UDP socket connected to one destination (bound to the interface it names, if it names one). */
+  function udpLink(p: HubPatch, dest: HubDestination): UdpLink {
+    const key = `${dest.host}:${dest.port}:${dest.iface}`;
+    const had = udpLinks.get(key);
+    if (had) { had.patch = p.id; return had; }
+    const local = dest.iface ? localOf(dest.iface) : undefined;
+    const sock = dgram.createSocket('udp4');
+    const link: UdpLink = { key, sock, ready: false, queue: [], patch: p.id, last: null, where: `${dest.host}:${dest.port}` };
+    udpLinks.set(key, link);
+    const drop = () => { try { sock.close(); } catch { /* closed */ } if (udpLinks.get(key) === link) udpLinks.delete(key); };
+    sock.on('message', (buf, from) => heard(buf, from, { kind: 'reply' }));
+    sock.on('error', (e: ErrnoError) => {
+      // the computer there said nobody listens on that port (Windows says it as a reset): the last message did not arrive
+      if (e.code === 'ECONNREFUSED' || e.code === 'ECONNRESET') { refused(link, t('nothing is listening at {address} (the computer there said so)', { address: link.where })); return; }
+      if (e.code === 'EHOSTUNREACH' || e.code === 'ENETUNREACH' || e.code === 'EHOSTDOWN') { refused(link, sendWhy(e, dest.host)); return; }
+      log(`udp to ${link.where}: ${e.message}`); drop();
+    });
+    const failQueued = (err: Error) => { for (const q of link.queue) q.done(err); link.queue = []; drop(); };
+    try {
+      sock.bind(0, local, () => {
+        try { sock.connect(Number(dest.port), dest.host, (err?: Error) => {
+          if (err) { failQueued(err); return; }
+          link.ready = true;
+          for (const q of link.queue) sock.send(q.packet, q.done);
+          link.queue = [];
+        }); } catch (err) { failQueued(err as Error); }
+      });
+    } catch (err) { drop(); throw err; }
+    sock.unref();
+    return link;
+  }
+  /** What was last sent to a destination did not arrive (the system said so, after the send). */
+  function refused(link: UdpLink, why: string) {
+    const s = st(link.patch);
+    s.error = why;
+    const e = link.last;
+    if (e && e.ok !== false) {
+      e.ok = false; e.why = e.why ? `${e.why}; ${why}` : why; delete e.note;
+      if (!e.beat) log(`NOT RECEIVED ${e.text}: ${why}`);
+      for (const fn of failedBy) { try { fn(e); } catch (err) { log(`a listener failed: ${(err as Error).message}`); } }
     }
-    return sock;
+    changed();
   }
 
   /** The connection for one TCP destination of a patch (`at`: 0 is the patch itself). */
@@ -285,19 +358,23 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
       if (connect) for (const p of patches) destinationsOf(p).forEach((d, at) => { if (d.protocol === 'tcp' && d.host && d.port) { wanted.add(at ? `${p.id}+${at}` : p.id); connectTcp(p, d, at); } });
       for (const id of [...tcp.keys()]) if (!wanted.has(id)) dropTcp(id);
       for (const id of [...stat.keys()]) if (!patches.some((p) => p.id === id)) stat.delete(id);
+      for (const id of [...sendsFrom.keys()]) if (!patches.some((p) => p.id === id && p.isDevice)) sendsFrom.delete(id);
+      // (a socket for a place no patch sends to any more is closed)
+      const places = new Set(patches.flatMap((p) => destinationsOf(p).filter((d) => d.protocol !== 'tcp').map((d) => `${d.host}:${d.port}:${d.iface}`)));
+      for (const [key, l] of udpLinks) if (!places.has(key)) { try { l.sock.close(); } catch { /* closed */ } udpLinks.delete(key); }
       openInput();
       openReplyPorts(connect);
     },
 
     /** Send one message to a patch: "/address args", or with `format` 'text' or 'hex' those bytes. Returns the monitor entry: { ok, why }. */
-    send(patchId: string | null | undefined, text: unknown, { label = '', format = 'osc', quiet = false, ask = false } = {}): MonitorEntry {
+    send(patchId: string | null | undefined, text: unknown, { label = '', format = 'osc', quiet = false, ask = false, cue = '' } = {}): MonitorEntry {
       // (quiet: not written in the monitor: an "are you there?" sent every few seconds (`ask`), or a command's repeats)
-      const note = quiet ? () => {} : noteEntry;
+      const note = quiet ? (ask ? noteBeat : () => {}) : noteEntry;
       // (with no patch named: "the only patch", counting patches only, so that adding a device never re-aims a cue)
       const own = patches.filter((p) => !p.isDevice);
       const patch = patches.find((p) => p.id === patchId) || (patchId == null && own.length === 1 ? own[0] : null);
       const dests = patch ? destinationsOf(patch) : [];
-      const entry: MonitorEntry = { dir: 'out', who: patch ? `${patch.name}${patch.host ? ` ${patch.host}:${patch.port}` : ''}${dests.length > 1 ? ` +${dests.length - 1}` : ''}` : '', patch: patch ? patch.id : null, text: format === 'osc' ? String(text) : `${format}: ${text}`, ok: true, label };
+      const entry: MonitorEntry = { dir: 'out', who: patch ? `${patch.name}${patch.host ? ` ${patch.host}:${patch.port}` : ''}${dests.length > 1 ? ` +${dests.length - 1}` : ''}` : '', patch: patch ? patch.id : null, text: format === 'osc' ? String(text) : `${format}: ${text}`, ok: true, label, ...(cue ? { cue } : {}) };
       const fail = (why: string) => { entry.ok = false; entry.why = entry.why ? `${entry.why}; ${why}` : why; if (patch) st(patch.id).error = why; if (!quiet) log(`DROPPED ${text}: ${why}`); };      // (an ask that cannot be sent is the device's row's to say, once: not a line in the log every two seconds)
       // an override (rehearsing without the equipment): said in the monitor, sent nowhere, and no fault of the patch's
       if (held) { entry.ok = false; entry.why = held; entry.held = true; note(entry); return entry; }
@@ -305,6 +382,7 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
         if (!patch) throw new Error(own.length ? t('this cue has no patch chosen') : t('no network patch (Settings ▸ Integrations ▸ Network)'));
         if (!patch.host || !(Number(patch.port) > 0)) throw new Error(t('{name} has no address or port', { name: patch.name }));
         const { packet, osc: isOsc } = raw.packetFor(text, format);
+        if (isOsc) entry.types = typesOf(packet);
         const s = st(patch.id);
         if (ask) s.askedAt = now();
         if (!quiet) { s.sentAt = now(); s.lastOut = entry.text; }
@@ -319,11 +397,16 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
               if (c.state !== 'connected' || !c.sock) throw new Error(dests.length > 1 ? t('not connected') : s.error ? t('{name} is not connected ({why})', { name: patch!.name, why: s.error }) : t('{name} is not connected', { name: patch!.name }));
               c.sock.write(isOsc ? osc.frame(packet, d.framing) : packet);       // (text and bytes go as they are: the device's own protocol says where one ends)
             } else {
-              udpFor(d).send(packet, Number(d.port), d.host, (err: Error | null) => { if (err) { fail(`${where}${sendWhy(err, d.host)}`); changed(); } });
+              const link = udpLink(patch!, d);
+              if (!quiet || ask) link.last = entry;          // (a command's quiet repeats are the message already marked)
+              const done = (err: Error | null) => { if (err) { fail(`${where}${sendWhy(err, d.host)}`); changed(); } };
+              if (link.ready) link.sock.send(packet, done); else link.queue.push({ packet, done });
             }
           } catch (err) { failed = true; fail(`${where}${(err as Error).message}`); }
         });
         if (!failed && s.error && s.error !== s.listenError) s.error = '';
+        // plain UDP to something that has never answered: it went, and nothing can say whether it arrived
+        if (!failed && entry.ok && !ask && dests.every((d) => d.protocol !== 'tcp') && !(s.heardAt > 0 && now() - s.heardAt < ANSWERING_MS)) entry.note = t('no way to know it arrived');
       } catch (err) { fail((err as Error).message); }
       note(entry);
       return entry;
@@ -333,6 +416,7 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
      *  before it is in the show). UDP only, never in the monitor's way: it is written there once, as any send is. */
     sendTo({ host, port }: { host: string; port: number }, text: unknown, { label = '', quiet = false } = {}): MonitorEntry {
       const entry: MonitorEntry = { dir: 'out', who: `${host}:${port}`, patch: null, text: String(text), ok: true, label };
+      try { entry.types = typesOf(raw.packetFor(text, 'osc').packet); } catch { /* said below */ }
       if (held) { entry.ok = false; entry.why = held; entry.held = true; if (!quiet) note(entry); return entry; }
       try {
         if (!host || !(Number(port) > 0)) throw new Error(t('no address or port'));
@@ -361,6 +445,9 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
 
     /** Everything that arrives, as it arrives: fn(msg, from, patch | null, { via, alive, at }). Returns a function that stops it. */
     onHeard(fn: HeardFn) { heardBy.add(fn); return () => heardBy.delete(fn); },
+
+    /** A message already sent turned out not to have arrived (the computer there said nothing listens): fn(entry). */
+    onFailed(fn: (entry: MonitorEntry) => void) { failedBy.add(fn); return () => failedBy.delete(fn); },
 
     /** Hold back everything that would be sent (`why` is what the monitor says of each message), or let it go again (''). */
     hold(why = '') { held = String(why || ''); },
@@ -406,14 +493,15 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
         })),
       };
     },
-    monitor: (since = 0) => monitor.filter((e) => e.n > since),
-    clearMonitor() { monitor.length = 0; changed(); },
+    /** The monitor's lines after line `since`; with `withBeats`, the answers, asks and heartbeats among them. */
+    monitor: (since = 0, withBeats = false) => (withBeats ? [...monitor, ...beats].sort((a, b) => a.n - b.n) : monitor).filter((e) => e.n > since),
+    clearMonitor() { monitor.length = 0; beats.length = 0; changed(); },
 
     close() {
       for (const id of [...tcp.keys()]) dropTcp(id);
-      for (const s of [udp, inSock, ...udpOn.values(), ...replySocks.values()]) try { s && s.close(); } catch { /* closed */ }
+      for (const s of [udp, inSock, ...[...udpLinks.values()].map((l) => l.sock), ...replySocks.values()]) try { s && s.close(); } catch { /* closed */ }
       closeInServer();
-      udp = inSock = null; udpOn.clear(); replySocks.clear(); inPort = 0;
+      udp = inSock = null; udpLinks.clear(); replySocks.clear(); inPort = 0;
       if (learner) { clearTimeout(learner.timer); learner = null; }
     },
   };

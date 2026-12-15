@@ -1,11 +1,16 @@
 {
+ "— add a device in the Rig first —": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
+ },
  "— choose —": {
   "where": [
    "app/renderer/Inspector.ts",
    "app/renderer/Rig.ts"
   ]
  },
- "— choose a patch —": {
+ "— choose a device —": {
   "where": [
    "app/renderer/Settings.ts"
   ]
@@ -70,6 +75,11 @@
  "“{cue}” is not a cue number this desk takes": {
   "where": [
    "app/main/modules/lighting-desk.ts"
+  ]
+ },
+ "“{folder}” is the show now: show.json, its versions and logs are kept in this folder, beside your sounds. Nothing was moved.": {
+  "where": [
+   "app/main/main.ts"
   ]
  },
  "“{label}” is not in this build": {
@@ -268,9 +278,20 @@
    "core/net/hub.ts"
   ]
  },
+ "{area}: a setting changed": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "note": "a setting the app has no plain name for, named by its part of the settings"
+ },
  "{at} of {n}": {
   "where": [
    "app/renderer/app.ts"
+  ]
+ },
+ "{bpm} BPM": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "{bpm} bpm · {n} in a bar": {
@@ -328,6 +349,11 @@
  "{cue} did not start: {why}": {
   "where": [
    "core/timecode/transport.ts"
+  ]
+ },
+ "{cue} is disarmed: V plays it only to an audition pair (Settings ▸ Audio). Arm it (D) to fire it.": {
+  "where": [
+   "app/main/host.ts"
   ]
  },
  "{cue} is not a group": {
@@ -392,6 +418,11 @@
    "core/show/show.ts"
   ]
  },
+ "{device} is not answering": {
+  "where": [
+   "app/main/rig-service.ts"
+  ]
+ },
  "{device} is not connected": {
   "where": [
    "app/renderer/ListTools.ts"
@@ -416,6 +447,12 @@
   "where": [
    "app/main/main.ts"
   ]
+ },
+ "{field} {from} → {to}": {
+  "where": [
+   "app/main/host.ts"
+  ],
+  "note": "{cue} is the cue's number and name; {what} lists its changes, e.g. \"number 3 → 30, name — → Storm\""
  },
  "{field} {value}": {
   "where": [
@@ -509,6 +546,12 @@
    "app/renderer/app.ts"
   ]
  },
+ "{from} to {to}": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "note": "a stretch of a sound, by time"
+ },
  "{how}, every {secs} s": {
   "where": [
    "app/renderer/Rig.ts"
@@ -581,6 +624,12 @@
    "core/timecode/transport.ts"
   ]
  },
+ "{lane} ({points})": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "note": "one line of a sound's automation and its points"
+ },
  "{list} · +{n} more": {
   "where": [
    "core/show/diff.ts"
@@ -591,6 +640,23 @@
    "core/engine/run-from.ts",
    "core/rig/check.ts"
   ]
+ },
+ "{list} and {n} more": {
+  "where": [
+   "core/rig/check.ts"
+  ],
+  "one": "{list} and 1 more"
+ },
+ "{list}; and {n} more": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
+ "{low} to {high}": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "note": "the lowest and highest value of a line over a sound"
  },
  "{marks} and {n} more have no cue.": {
   "where": [
@@ -621,6 +687,12 @@
   "where": [
    "core/rig/check.ts"
   ]
+ },
+ "{n} {type}": {
+  "where": [
+   "app/renderer/app.ts"
+  ],
+  "note": "a count of one kind of cue, as “6 Audio”"
  },
  "{n} added": {
   "where": [
@@ -753,6 +825,12 @@
   ],
   "one": "{n} device"
  },
+ "{n} devices in the Rig": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ],
+  "one": "{n} device in the Rig"
+ },
  "{n} earlier reports are waiting to be sent: they go with this one.": {
   "where": [
    "app/renderer/Report.ts"
@@ -806,9 +884,16 @@
  },
  "{n} flagged": {
   "where": [
-   "app/renderer/app.ts"
+   "app/renderer/app.ts",
+   "core/show/check.ts"
   ],
   "one": "{n} flagged"
+ },
+ "{n} flagged to look at": {
+  "where": [
+   "core/rig/check.ts"
+  ],
+  "one": "1 flagged to look at"
  },
  "{n} h ago": {
   "where": [
@@ -839,7 +924,7 @@
  },
  "{n} items": {
   "where": [
-   "core/show/diff.ts"
+   "core/show/change-words.ts"
   ],
   "one": "1 item"
  },
@@ -857,7 +942,8 @@
  },
  "{n} lines": {
   "where": [
-   "app/renderer/Drawers.ts"
+   "app/renderer/Drawers.ts",
+   "core/show/change-words.ts"
   ],
   "one": "{n} line"
  },
@@ -890,6 +976,12 @@
    "core/rig/check.ts"
   ],
   "one": "1 mark"
+ },
+ "{n} mics": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "one": "1 mic"
  },
  "{n} MIDI triggers set.": {
   "where": [
@@ -937,6 +1029,12 @@
   ],
   "one": "{n} network patch"
  },
+ "{n} new ↓": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ],
+  "one": "{n} new ↓"
+ },
  "{n} of {of} asks": {
   "where": [
    "app/renderer/Settings.ts"
@@ -967,9 +1065,11 @@
  },
  "{n} points": {
   "where": [
-   "app/renderer/WaveEdit.ts"
+   "app/renderer/WaveEdit.ts",
+   "core/show/change-words.ts"
   ],
-  "one": "{n} point"
+  "one": "{n} point",
+  "note": "a line drawn over a sound (“3 points, 0:49 to 0:51, −11 dB to 0 dB”)"
  },
  "{n} problems": {
   "where": [
@@ -1023,8 +1123,10 @@
  },
  "{n} settings": {
   "where": [
-   "app/renderer/Drawers.ts"
-  ]
+   "app/renderer/Drawers.ts",
+   "core/show/change-words.ts"
+  ],
+  "one": "1 setting"
  },
  "{n} shared": {
   "where": [
@@ -1048,6 +1150,12 @@
    "app/renderer/Drawers.ts"
   ],
   "one": "{n} step"
+ },
+ "{n} things are playing. Editing opens while they play.": {
+  "where": [
+   "app/renderer/app.ts"
+  ],
+  "one": "Something is playing. Editing opens while it plays."
  },
  "{n} things in this show could not be read as written: {first} (and {more} more, in the show log).": {
   "where": [
@@ -1091,6 +1199,11 @@
  "{name} ({min} to {max})": {
   "where": [
    "app/renderer/Rig.ts"
+  ]
+ },
+ "{name} ({why})": {
+  "where": [
+   "core/rig/check.ts"
   ]
  },
  "{name} (double-click to rename)": {
@@ -1246,6 +1359,11 @@
    "app/renderer/Rig.ts"
   ]
  },
+ "{name} is disarmed: skipped": {
+  "where": [
+   "app/main/modules/osc-control.ts"
+  ]
+ },
  "{name} is gone: on the default output": {
   "where": [
    "app/renderer/Sidebar.ts"
@@ -1361,6 +1479,11 @@
    "core/rig/check.ts"
   ]
  },
+ "{number} {name} (line {line})": {
+  "where": [
+   "core/rig/check.ts"
+  ]
+ },
  "{output} has gone: playing on this computer’s output until it is back. Restart anything that stopped.": {
   "where": [
    "app/main/host.ts"
@@ -1385,6 +1508,12 @@
   "where": [
    "app/renderer/Point.ts"
   ]
+ },
+ "{points}, {where}, {range}": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "note": "a line drawn over a sound (“3 points, 0:49 to 0:51, −11 dB to 0 dB”)"
  },
  "{port} is another universe’s": {
   "where": [
@@ -1441,6 +1570,12 @@
   "where": [
    "core/net/osc.ts"
   ]
+ },
+ "{thing}: {setting}": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "note": "one setting of a bus, a mic or a patch (“Music: level”)"
  },
  "{time}: {cue} started by its clock": {
   "where": [
@@ -1510,6 +1645,12 @@
   ],
   "one": "{users} uses {name}. Delete it?"
  },
+ "{what} (bypassed)": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "note": "a sound design taken out of the path"
+ },
  "{what} are held back: nothing reaches the equipment.": {
   "where": [
    "core/rig/check.ts"
@@ -1534,6 +1675,17 @@
   "where": [
    "core/rig/check.ts"
   ]
+ },
+ "{what}: {how}": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
+ "{what}: {value}": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "note": "a setting changed, in a version's note (“turned the limiter on”, “Panic fade: 2”)"
  },
  "{what}: −40 to +6 dB": {
   "where": [
@@ -2043,6 +2195,11 @@
    "core/import/qlab.ts"
   ]
  },
+ "A device from the Rig (or a patch of an older show).": {
+  "where": [
+   "core/show/cue-types.ts"
+  ]
+ },
  "a device ID, 0 to 127": {
   "where": [
    "core/net/midi.ts"
@@ -2331,6 +2488,12 @@
    "core/net/network-cue.ts"
   ]
  },
+ "a path needs a list": {
+  "where": [
+   "core/net/midi.ts"
+  ],
+  "note": "\"path\" and \"list\" are words typed in the message"
+ },
  "a plain list": {
   "where": [
    "core/show/diff.ts"
@@ -2534,6 +2697,11 @@
  "A test run: reports go nowhere.": {
   "where": [
    "app/renderer/Report.ts"
+  ]
+ },
+ "A text file in the show folder, with a line “@cue 12 Thunder” where each cue is called.": {
+  "where": [
+   "app/renderer/Settings.ts"
   ]
  },
  "A time of day: 19:25, or 19:25 fri sat. Only while the app is open.": {
@@ -2909,6 +3077,18 @@
   ],
   "note": "a device's commands that were added, removed, changed"
  },
+ "added {n} lines to Before the show": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "one": "added a line to Before the show"
+ },
+ "added {names}": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "note": "things added to, removed from or changed in a list of the show's settings"
+ },
  "Added on the {bus} bus, as a loop.": {
   "where": [
    "app/main/host.ts"
@@ -2940,6 +3120,12 @@
   "where": [
    "app/main/host.ts"
   ]
+ },
+ "added the mics {names}": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "one": "added the mic {names}"
  },
  "added with {n} cues inside": {
   "where": [
@@ -2975,7 +3161,7 @@
    "app/main/modules/show-feedback.ts"
   ]
  },
- "Address, then arguments (\\T true, \\F false). #v# fades; #x# #y# follow Path.": {
+ "Address, then arguments (\\T true, \\F false). A faded value goes last, or where #v# is; #x# #y# follow Path.": {
   "where": [
    "core/show/cue-types.ts"
   ]
@@ -2985,6 +3171,11 @@
    "core/show/diff.ts"
   ],
   "note": "where a cue was moved, after “moved”"
+ },
+ "after each message, its types: i int, f float, s text": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
  },
  "AGENTS.md and CLAUDE.md in the show folder. You review them first.": {
   "where": [
@@ -3003,6 +3194,7 @@
  },
  "all": {
   "where": [
+   "app/renderer/Inspector.ts",
    "app/renderer/Kinds.ts",
    "core/show/cue-types.ts"
   ],
@@ -3062,6 +3254,11 @@
   ]
  },
  "All triggers…": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
+ },
+ "All types": {
   "where": [
    "app/renderer/Inspector.ts"
   ]
@@ -3275,6 +3472,7 @@
  },
  "any": {
   "where": [
+   "app/renderer/Inspector.ts",
    "app/renderer/Rig.ts"
   ],
   "note": "short: a parameter's default value; \"any\": no limit (a placeholder)"
@@ -3376,6 +3574,18 @@
   "where": [
    "app/renderer/Settings.ts"
   ]
+ },
+ "as imported": {
+  "where": [
+   "app/main/host.ts"
+  ],
+  "note": "a version's note: the show as it came from QLab, before any change"
+ },
+ "as started": {
+  "where": [
+   "app/main/host.ts"
+  ],
+  "note": "a version's note: the show as it was made, before any change"
  },
  "As the system ({name})": {
   "where": [
@@ -3489,7 +3699,8 @@
  },
  "at": {
   "where": [
-   "app/renderer/Inspector.ts"
+   "app/renderer/Inspector.ts",
+   "app/renderer/WaveEdit.ts"
   ]
  },
  "Attached:": {
@@ -3548,6 +3759,11 @@
  "Audition it first (V)": {
   "where": [
    "app/renderer/app.ts"
+  ]
+ },
+ "Audition output": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "Audition the selected cue": {
@@ -3680,9 +3896,15 @@
    "app/main/modules/backup-link.ts"
   ]
  },
+ "Backup every (minutes)": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
  "Backups": {
   "where": [
-   "app/renderer/Drawers.ts"
+   "app/renderer/Drawers.ts",
+   "core/show/change-words.ts"
   ]
  },
  "Backups are on": {
@@ -3690,6 +3912,11 @@
    "core/rig/check.ts"
   ],
   "note": "short: backups are off"
+ },
+ "Backups kept": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
  },
  "bar": {
   "where": [
@@ -3722,6 +3949,11 @@
    "app/renderer/Sidebar.ts"
   ],
   "note": "\"Loop [1] [2] [4] [8] bars\": a label, buttons, a label; loop that many bars from here"
+ },
+ "Bars from {cue}": {
+  "where": [
+   "app/renderer/Sidebar.ts"
+  ]
  },
  "Basics": {
   "where": [
@@ -3781,7 +4013,8 @@
  "Before the show": {
   "where": [
    "app/renderer/Rig.ts",
-   "core/rig/check.ts"
+   "core/rig/check.ts",
+   "core/show/change-words.ts"
   ],
   "note": "a group of the Rig page’s readiness lines, a heading"
  },
@@ -3934,9 +4167,29 @@
    "app/main/main.ts"
   ]
  },
+ "Bring It In and Save": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
+ "Bring It In and Save keeps both: the change in the file, and your changes in the window.": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
  "Bring loud lines down": {
   "where": [
    "app/renderer/Mics.ts"
+  ]
+ },
+ "Bring the change in the file into the show; your unsaved changes stay": {
+  "where": [
+   "app/renderer/CueList.ts"
+  ]
+ },
+ "Bring the Master fader up (the mixer, in Edit mode).": {
+  "where": [
+   "core/rig/check.ts"
   ]
  },
  "broadcast": {
@@ -3997,7 +4250,8 @@
  },
  "bus": {
   "where": [
-   "app/renderer/ListTools.ts"
+   "app/renderer/ListTools.ts",
+   "core/show/change-words.ts"
   ]
  },
  "Bus": {
@@ -4024,7 +4278,8 @@
  },
  "Buses": {
   "where": [
-   "app/renderer/Settings.ts"
+   "app/renderer/Settings.ts",
+   "core/show/change-words.ts"
   ]
  },
  "Buses and output": {
@@ -4058,6 +4313,11 @@
    "core/show/cue-types.ts"
   ]
  },
+ "Came across:": {
+  "where": [
+   "app/renderer/app.ts"
+  ]
+ },
  "Camera": {
   "where": [
    "core/show/cue-types.ts"
@@ -4080,6 +4340,7 @@
  },
  "Cancel": {
   "where": [
+   "app/main/host.ts",
    "app/main/main.ts",
    "app/renderer/EditTools.ts",
    "app/renderer/Lights.ts",
@@ -4223,20 +4484,77 @@
    "app/renderer/Settings.ts"
   ]
  },
+ "Change…": {
+  "where": [
+   "app/renderer/Inspector.ts",
+   "app/renderer/Settings.ts"
+  ]
+ },
  "changed {commands}": {
   "where": [
    "core/show/diff.ts"
   ],
   "note": "a device's commands that were added, removed, changed"
  },
+ "changed {names}": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "note": "things added to, removed from or changed in a list of the show's settings"
+ },
+ "changed a line of Before the show": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
  "Changed by {who}: {what}": {
   "where": [
    "app/renderer/Mics.ts"
   ]
  },
+ "Changed on disk": {
+  "where": [
+   "app/renderer/CueList.ts"
+  ]
+ },
  "Changed since the show was saved": {
   "where": [
    "app/renderer/SoundDesign.ts"
+  ]
+ },
+ "changed the Before the show list": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
+ "changed the mics": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
+ "changed the script": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
+ "changed the show’s notes": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
+ "changed the sound design preset {name}": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
+ "changed the sound design presets": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
+ "changed what a new {type} cue starts with": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "Changes": {
@@ -4259,6 +4577,11 @@
    "core/show/cue-types.ts"
   ]
  },
+ "Changes to show.json are read in now (Settings ▸ Assistant)": {
+  "where": [
+   "app/renderer/CueList.ts"
+  ]
+ },
  "Changing the show takes a passcode": {
   "where": [
    "app/renderer/Settings.ts"
@@ -4266,6 +4589,7 @@
  },
  "Channel": {
   "where": [
+   "app/renderer/Inspector.ts",
    "core/show/cue-types.ts"
   ]
  },
@@ -4339,6 +4663,11 @@
   ],
   "one": "Check it: {what} could not be read and is as a new cue has it"
  },
+ "Check its address and port, and that it is switched on.": {
+  "where": [
+   "core/rig/check.ts"
+  ]
+ },
  "Check its power, and that it is on the show’s network.": {
   "where": [
    "core/rig/check.ts"
@@ -4405,6 +4734,11 @@
    "app/renderer/Rig.ts"
   ]
  },
+ "choose a device to send to": {
+  "where": [
+   "app/main/modules/show-feedback.ts"
+  ]
+ },
  "Choose a device with enough outputs in Settings ▸ Audio, or send the bus to outputs 1–2.": {
   "where": [
    "core/rig/check.ts"
@@ -4413,11 +4747,6 @@
  "Choose a MIDI file": {
   "where": [
    "app/main/main.ts"
-  ]
- },
- "choose a patch to send to": {
-  "where": [
-   "app/main/modules/show-feedback.ts"
   ]
  },
  "Choose a show (….ecshow)": {
@@ -4445,6 +4774,11 @@
    "app/renderer/Settings.ts"
   ]
  },
+ "Choose its input on the Mic cue’s Mic tab, then arm it.": {
+  "where": [
+   "core/rig/check.ts"
+  ]
+ },
  "Choose one in the title bar. A cart is a grid of buttons.": {
   "where": [
    "app/renderer/Settings.ts"
@@ -4468,12 +4802,8 @@
  "Choose…": {
   "where": [
    "app/renderer/Inspector.ts",
+   "app/renderer/Settings.ts",
    "app/renderer/SoundDesign.ts"
-  ]
- },
- "Choosing a kind fills in its port and commands.": {
-  "where": [
-   "app/renderer/Settings.ts"
   ]
  },
  "Chorus / flanger": {
@@ -4538,7 +4868,22 @@
    "app/renderer/Inspector.ts"
   ]
  },
+ "Click on the dashed line to add a point.": {
+  "where": [
+   "app/renderer/WaveEdit.ts"
+  ]
+ },
+ "Click on the line to add a point.": {
+  "where": [
+   "app/renderer/WaveEdit.ts"
+  ]
+ },
  "Click or L to let go": {
+  "where": [
+   "app/renderer/Sidebar.ts"
+  ]
+ },
+ "Click the waveform to mark a place to skip to": {
   "where": [
    "app/renderer/Sidebar.ts"
   ]
@@ -4635,6 +4980,11 @@
    "app/renderer/Settings.ts"
   ]
  },
+ "Coding agents (MCP)": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
+ },
  "colour": {
   "where": [
    "app/renderer/Lights.ts"
@@ -4668,7 +5018,18 @@
  },
  "Command": {
   "where": [
+   "app/renderer/Inspector.ts",
    "core/show/cue-types.ts"
+  ]
+ },
+ "Command format": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
+ },
+ "Command line": {
+  "where": [
+   "app/renderer/Settings.ts"
   ]
  },
  "Commands": {
@@ -4771,6 +5132,16 @@
    "app/renderer/Settings.ts"
   ],
   "note": "short: what a passcode allows: view the show, edit it, control (run) it"
+ },
+ "Control change": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
+ },
+ "Controller": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
  },
  "Copies taken while you work": {
   "where": [
@@ -4888,9 +5259,25 @@
    "app/renderer/Sidebar.ts"
   ]
  },
+ "Cue": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
+ },
+ "Cue {cue}: {what}": {
+  "where": [
+   "app/main/host.ts"
+  ],
+  "note": "{cue} is the cue's number and name; {what} lists its changes, e.g. \"number 3 → 30, name — → Storm\""
+ },
  "Cue {number}": {
   "where": [
    "core/ui/places.ts"
+  ]
+ },
+ "cue {number} is disarmed: skipped": {
+  "where": [
+   "app/main/modules/osc-control.ts"
   ]
  },
  "Cue list": {
@@ -5048,7 +5435,8 @@
   "where": [
    "app/renderer/Routing.ts",
    "core/audio/chain.ts",
-   "core/audio/lanes.ts"
+   "core/audio/lanes.ts",
+   "core/show/change-words.ts"
   ],
   "note": "a setting of a sound-design tool, under its knob"
  },
@@ -5221,6 +5609,7 @@
  },
  "Device ID": {
   "where": [
+   "app/renderer/Inspector.ts",
    "app/renderer/Settings.ts"
   ]
  },
@@ -5244,12 +5633,12 @@
    "app/renderer/Inspector.ts"
   ]
  },
- "Devices with named commands are in the Rig.": {
+ "did nothing": {
   "where": [
    "app/renderer/Settings.ts"
   ]
  },
- "did nothing": {
+ "did nothing: {why}": {
   "where": [
    "app/renderer/Settings.ts"
   ]
@@ -5270,7 +5659,17 @@
    "core/show/cue-types.ts"
   ]
  },
- "DISARMED · GO skips it": {
+ "DISARMED · GO skips to {cue}": {
+  "where": [
+   "app/renderer/app.ts"
+  ]
+ },
+ "DISARMED · its continue still passes on": {
+  "where": [
+   "app/renderer/app.ts"
+  ]
+ },
+ "DISARMED · nothing armed after it": {
   "where": [
    "app/renderer/app.ts"
   ]
@@ -5382,7 +5781,8 @@
  },
  "Double-GO protection": {
   "where": [
-   "app/renderer/Settings.ts"
+   "app/renderer/Settings.ts",
+   "core/show/change-words.ts"
   ]
  },
  "down": {
@@ -5440,6 +5840,12 @@
    "app/renderer/Settings.ts"
   ]
  },
+ "drawn": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "note": "a fade's shape drawn by hand"
+ },
  "Drive": {
   "where": [
    "core/audio/chain.ts"
@@ -5494,7 +5900,8 @@
  },
  "Ducking": {
   "where": [
-   "app/renderer/Kinds.ts"
+   "app/renderer/Kinds.ts",
+   "core/show/change-words.ts"
   ]
  },
  "ducking now: {buses}": {
@@ -5539,12 +5946,27 @@
    "app/renderer/Routing.ts"
   ]
  },
+ "Each cue that did not come across whole is flagged, with its line in its notes: Check lists them until you take the flag off. File ▸ Import Report… shows this again.": {
+  "where": [
+   "app/renderer/app.ts"
+  ]
+ },
+ "Each device’s “are you there?”, its answers and its heartbeat: kept out of the monitor unless this is on": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
+ },
  "Each fires it; the playhead stays.": {
   "where": [
    "app/renderer/Inspector.ts"
   ]
  },
  "Each is off until you turn it on. Saved with the show.": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
+ },
+ "Each piece of equipment is a device in the Rig (View ▸ Rig): Network and Device cues, Show feedback and the monitor all send to it.": {
   "where": [
    "app/renderer/Settings.ts"
   ]
@@ -5560,6 +5982,11 @@
    "core/show/cue-types.ts"
   ],
   "note": "a choice in a list, shown as is in English (a value: translate it as a short word)"
+ },
+ "ec works on a show folder from a terminal, with no window: scripts, a repository’s checks, a coding agent. It needs no switch, and does not touch the running app.": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
  },
  "edit": {
   "where": [
@@ -5588,6 +6015,7 @@
  },
  "Editing": {
   "where": [
+   "core/show/change-words.ts",
    "core/ui/keys.ts"
   ]
  },
@@ -5738,12 +6166,23 @@
    "core/show/cue-types.ts"
   ]
  },
+ "EQ (switched off)": {
+  "where": [
+   "core/show/cue-types.ts"
+  ]
+ },
  "Equipment": {
   "where": [
    "app/renderer/Rig.ts",
+   "app/renderer/Settings.ts",
    "core/rig/check.ts"
   ],
   "note": "a group of the Rig page’s readiness lines, a heading"
+ },
+ "Equipment named before the Rig had devices. They work as they are, beside the Rig’s devices; the Rig’s checklist can make each one a device.": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
  },
  "Esc also takes the lights out": {
   "where": [
@@ -5872,6 +6311,11 @@
  "every USB DMX interface found is another universe’s": {
   "where": [
    "core/light/usb.ts"
+  ]
+ },
+ "Everything an agent needs, the show file, the operations and the HTTP API, is in {guide}.": {
+  "where": [
+   "app/renderer/Settings.ts"
   ]
  },
  "Everything home, as if no cue had run": {
@@ -6508,15 +6952,21 @@
    "app/renderer/Rig.ts"
   ]
  },
+ "from outside": {
+  "where": [
+   "app/renderer/Drawers.ts"
+  ]
+ },
  "from QLab {version}": {
   "where": [
    "app/renderer/app.ts"
   ]
  },
- "From Settings ▸ Integrations ▸ Network.": {
+ "From QLab: {why}.": {
   "where": [
-   "core/show/cue-types.ts"
-  ]
+   "core/import/qlab.ts"
+  ],
+  "note": "a line the import puts in a cue's notes: what did not come across"
  },
  "From the next time it plays.": {
   "where": [
@@ -6622,6 +7072,7 @@
    "app/main/modules/web-remote.ts",
    "app/renderer/LogView.ts",
    "app/renderer/app.ts",
+   "core/show/change-words.ts",
    "core/ui/keys.ts",
    "core/ui/places.ts"
   ],
@@ -6918,6 +7369,11 @@
    "core/rig/check.ts"
   ]
  },
+ "Heartbeats": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
+ },
  "held": {
   "where": [
    "app/renderer/Rig.ts"
@@ -7069,6 +7525,11 @@
  "Higher or lower without changing the speed (Rate, on the Audio tab, is the tape way: both move together). It adds about 30 ms of delay, and is rough on dense music.": {
   "where": [
    "core/audio/chain.ts"
+  ]
+ },
+ "Highest level": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "Hold": {
@@ -7270,6 +7731,16 @@
    "app/renderer/app.ts"
   ]
  },
+ "Import report": {
+  "where": [
+   "app/renderer/EditTools.ts"
+  ]
+ },
+ "Import Report…": {
+  "where": [
+   "app/main/main.ts"
+  ]
+ },
  "Import Settings": {
   "where": [
    "app/main/main.ts"
@@ -7413,6 +7884,11 @@
    "core/show/cue-types.ts"
   ]
  },
+ "input channel": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
  "Input channel": {
   "where": [
    "app/renderer/Mics.ts",
@@ -7498,7 +7974,7 @@
    "core/import/qlab.ts"
   ]
  },
- "is a faded message with no #v# in it": {
+ "is a faded message with no #v# in it: the value is sent as its last argument": {
   "where": [
    "core/import/qlab.ts"
   ]
@@ -7757,6 +8233,11 @@
    "app/renderer/CueList.ts"
   ]
  },
+ "Its “@cue 12 Thunder” marks are compared with the cues: the Rig page and Check say which have none.": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
+ },
  "its “Fade to” is outside 0 to {max}": {
   "where": [
    "core/show/show.ts"
@@ -7926,6 +8407,21 @@
    "app/main/host.ts"
   ]
  },
+ "its last message did not arrive: {why}": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
+ "its last message was not sent: {why}": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
+ "its last message went to {device}, which is not answering": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
  "Its length is not known": {
   "where": [
    "app/renderer/app.ts"
@@ -7999,6 +8495,11 @@
  "Its own look": {
   "where": [
    "core/kit/kit.ts"
+  ]
+ },
+ "Its own outputs, instead of its bus’s pair": {
+  "where": [
+   "app/renderer/Inspector.ts"
   ]
  },
  "Its own sound’s level.": {
@@ -8182,6 +8683,16 @@
    "app/renderer/Mics.ts"
   ]
  },
+ "Keep Mine and Save": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
+ "Keep Mine and Save writes the show over the file. What the file held is kept in Versions.": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
  "Keep pitch": {
   "where": [
    "core/show/cue-types.ts"
@@ -8202,14 +8713,8 @@
    "app/renderer/Settings.ts"
   ]
  },
- "Kept in the show’s notes.": {
-  "where": [
-   "app/renderer/app.ts"
-  ]
- },
  "Key": {
   "where": [
-   "app/main/modules/web-remote.ts",
    "core/rig/devices.ts"
   ]
  },
@@ -8238,6 +8743,7 @@
  },
  "Kind": {
   "where": [
+   "app/renderer/Inspector.ts",
    "app/renderer/Kinds.ts",
    "app/renderer/Triggers.ts",
    "core/rig/devices.ts"
@@ -8311,6 +8817,16 @@
    "core/show/cue-types.ts"
   ]
  },
+ "Leave Show mode": {
+  "where": [
+   "app/renderer/app.ts"
+  ]
+ },
+ "Leave Show mode?": {
+  "where": [
+   "app/renderer/app.ts"
+  ]
+ },
  "Leave this alone": {
   "where": [
    "app/renderer/SoundDesign.ts"
@@ -8376,6 +8892,11 @@
    "app/renderer/Settings.ts"
   ]
  },
+ "Let coding agents work on the show (Settings ▸ Assistant): a change to show.json is then offered for review, as this one will be": {
+  "where": [
+   "app/renderer/CueList.ts"
+  ]
+ },
  "Let DMX out go (Tools ▸ Hold Back).": {
   "where": [
    "core/rig/check.ts"
@@ -8428,7 +8949,8 @@
  },
  "level": {
   "where": [
-   "app/renderer/Mics.ts"
+   "app/renderer/Mics.ts",
+   "core/show/change-words.ts"
   ]
  },
  "Level": {
@@ -8444,7 +8966,8 @@
  },
  "Level limits": {
   "where": [
-   "app/renderer/Settings.ts"
+   "app/renderer/Settings.ts",
+   "core/show/change-words.ts"
   ]
  },
  "Level offset": {
@@ -8536,9 +9059,16 @@
    "core/kit/kit.ts"
   ]
  },
+ "Lighting": {
+  "where": [
+   "app/renderer/Inspector.ts",
+   "core/show/change-words.ts"
+  ]
+ },
  "Lighting desk": {
   "where": [
-   "app/main/modules/lighting-desk.ts"
+   "app/main/modules/lighting-desk.ts",
+   "core/show/change-words.ts"
   ],
   "note": "the name of a module, in Settings ▸ Integrations"
  },
@@ -8589,6 +9119,11 @@
   ],
   "note": "short, in capitals: lamps lit while a bus is ducked, while the limiter works"
  },
+ "Limiter": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
  "line {n} (“{text}”): a parameter is a name, then 16 if it takes two channels, then “home 50” if it does not rest at 0": {
   "where": [
    "core/light/fixtures.ts"
@@ -8635,6 +9170,7 @@
  "List": {
   "where": [
    "app/main/main.ts",
+   "app/renderer/Inspector.ts",
    "app/renderer/app.ts"
   ]
  },
@@ -8657,6 +9193,11 @@
  "list renamed from {name}": {
   "where": [
    "app/renderer/Drawers.ts"
+  ]
+ },
+ "Listen for OSC": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "Listen for stretches of this sound that go round cleanly, and add them as loop regions": {
@@ -8834,15 +9375,30 @@
    "app/renderer/Settings.ts"
   ]
  },
+ "locked": {
+  "where": [
+   "app/renderer/Sidebar.ts"
+  ]
+ },
  "Log": {
   "where": [
    "app/renderer/LogView.ts",
    "app/renderer/Settings.ts"
   ]
  },
+ "Long sounds go on Music": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
  "Long sounds go on the Music bus": {
   "where": [
    "app/renderer/Settings.ts"
+  ]
+ },
+ "Look at each, then take its flag off (F, or Remove Flag from its right-click).": {
+  "where": [
+   "core/rig/check.ts"
   ]
  },
  "Look for kit props": {
@@ -8967,6 +9523,11 @@
   ],
   "note": "a sound-design tool (an effect)"
  },
+ "Lowest level": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
  "LQ {cue} not sent to the desk: {why}": {
   "where": [
    "app/main/host.ts"
@@ -9008,6 +9569,11 @@
    "core/show/cue-types.ts"
   ]
  },
+ "Machinery": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
+ },
  "macOS could not install it over this copy of the app.": {
   "where": [
    "core/update/updates.ts"
@@ -9046,9 +9612,16 @@
  },
  "Main and backup": {
   "where": [
-   "app/main/modules/backup-link.ts"
+   "app/main/modules/backup-link.ts",
+   "core/show/change-words.ts"
   ],
   "note": "the name of a module, in Settings ▸ Integrations"
+ },
+ "Make cues from these {n} sounds": {
+  "where": [
+   "app/renderer/CueList.ts"
+  ],
+  "one": "Make a cue from this sound"
  },
  "Make from markers": {
   "where": [
@@ -9121,6 +9694,11 @@
    "app/renderer/Sidebar.ts"
   ],
   "note": "the master fader"
+ },
+ "Master level": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
  },
  "Match level": {
   "where": [
@@ -9207,6 +9785,21 @@
    "core/show/cue-types.ts"
   ]
  },
+ "Mic rig": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
+ "Mic rig input": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
+ "Mic voices": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
  "Microphones and line inputs. Ducking by kind listens to it. Suggested: never ducked by a cue that ducks the others.": {
   "where": [
    "core/audio/kinds.ts"
@@ -9222,6 +9815,7 @@
    "app/main/main.ts",
    "app/renderer/Mics.ts",
    "app/renderer/app.ts",
+   "core/show/change-words.ts",
    "core/show/cue-types.ts",
    "core/ui/places.ts"
   ],
@@ -9250,6 +9844,7 @@
  "MIDI": {
   "where": [
    "core/rig/devices.ts",
+   "core/show/change-words.ts",
    "core/show/cue-types.ts"
   ]
  },
@@ -9261,6 +9856,17 @@
  "MIDI cannot be sent from here": {
   "where": [
    "app/main/rig-service.ts"
+  ]
+ },
+ "MIDI command: {what}": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "note": "{what} is go, panic, pause, resume, next or previous"
+ },
+ "MIDI commands": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "MIDI file": {
@@ -9311,6 +9917,16 @@
    "app/renderer/Settings.ts"
   ],
   "note": "an output that can be held back for a rehearsal (short: a chip in the title bar)"
+ },
+ "MIDI output": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
+ "MIDI Show Control in": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
  },
  "MIDI Show Control in: GO, STOP, RESUME, ALL OFF, RESET": {
   "where": [
@@ -9424,7 +10040,18 @@
  },
  "Monitor feed": {
   "where": [
-   "app/renderer/Settings.ts"
+   "app/renderer/Settings.ts",
+   "core/show/change-words.ts"
+  ]
+ },
+ "Monitor feed: level": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
+ "Monitor feed: output": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "Monitor feed: this device has no output {n}": {
@@ -9539,6 +10166,16 @@
    "core/show/cue-types.ts"
   ]
  },
+ "Moving lights": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
+ },
+ "MSC device ID": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
  "msc go 12   ·   note 60 100   ·   pc 3 ch 2   ·   cc 7 100": {
   "where": [
    "core/show/cue-types.ts"
@@ -9583,7 +10220,8 @@
  },
  "mute": {
   "where": [
-   "app/renderer/Mics.ts"
+   "app/renderer/Mics.ts",
+   "core/show/change-words.ts"
   ]
  },
  "Mute": {
@@ -9625,6 +10263,11 @@
  "Muted or open": {
   "where": [
    "app/renderer/Mics.ts"
+  ]
+ },
+ "name": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "Name": {
@@ -9698,6 +10341,7 @@
   "where": [
    "app/renderer/Settings.ts",
    "app/renderer/Sidebar.ts",
+   "core/show/change-words.ts",
    "core/show/cue-types.ts",
    "core/ui/places.ts"
   ],
@@ -9736,6 +10380,11 @@
    "core/import/qlab.ts"
   ]
  },
+ "Network patches": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
  "Network settings": {
   "where": [
    "app/renderer/Drawers.ts"
@@ -9759,7 +10408,8 @@
  },
  "New {type} cues": {
   "where": [
-   "app/renderer/Inspector.ts"
+   "app/renderer/Inspector.ts",
+   "core/show/change-words.ts"
   ]
  },
  "New {type} cues start plain again": {
@@ -9785,6 +10435,11 @@
  "New cue: everything": {
   "where": [
    "app/renderer/Lights.ts"
+  ]
+ },
+ "New cues": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "New fixture…": {
@@ -10040,6 +10695,12 @@
    "app/renderer/Mics.ts"
   ]
  },
+ "no input chosen for Mic cues {cues}: they are disarmed until one is": {
+  "where": [
+   "core/rig/check.ts"
+  ],
+  "one": "no input chosen for Mic cue {cues}: it is disarmed until one is"
+ },
  "no instrument is numbered {from} to {to}": {
   "where": [
    "core/light/commands.ts"
@@ -10157,16 +10818,6 @@
    "app/renderer/Settings.ts"
   ]
  },
- "no patches": {
-  "where": [
-   "app/renderer/Settings.ts"
-  ]
- },
- "No patches yet: Settings ▸ Integrations ▸ Network": {
-  "where": [
-   "app/renderer/Inspector.ts"
-  ]
- },
  "No picture could be made.": {
   "where": [
    "app/renderer/Report.ts"
@@ -10198,6 +10849,11 @@
   ]
  },
  "no sound or MIDI files there": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
+ "No steady beat found in {name}, so no tempo was given to it.": {
   "where": [
    "app/main/host.ts"
   ]
@@ -10303,6 +10959,11 @@
    "app/renderer/WaveEdit.ts"
   ]
  },
+ "no way to know it arrived": {
+  "where": [
+   "core/net/hub.ts"
+  ]
+ },
  "No window to take a picture of.": {
   "where": [
    "app/main/report.ts"
@@ -10325,6 +10986,7 @@
   "where": [
    "app/main/main.ts",
    "app/renderer/EditTools.ts",
+   "app/renderer/Settings.ts",
    "app/renderer/app.ts"
   ]
  },
@@ -10391,6 +11053,11 @@
  "not a time of day": {
   "where": [
    "core/show/triggers.ts"
+  ]
+ },
+ "not allowed: a passcode is needed": {
+  "where": [
+   "app/main/modules/osc-control.ts"
   ]
  },
  "not an Endless Cues settings file": {
@@ -10565,6 +11232,11 @@
    "app/renderer/Lights.ts"
   ]
  },
+ "not read in": {
+  "where": [
+   "app/renderer/CueList.ts"
+  ]
+ },
  "not ready": {
   "where": [
    "app/renderer/Settings.ts",
@@ -10621,6 +11293,16 @@
    "app/renderer/Settings.ts"
   ]
  },
+ "Not saved: show.json was changed outside the app, and that change has not been accepted or turned down yet.": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
+ "Not saved: show.json was changed outside the app. Review that change, or save again to choose.": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
  "Not sent ({why}).": {
   "where": [
    "app/renderer/Report.ts"
@@ -10668,6 +11350,7 @@
  },
  "Note": {
   "where": [
+   "app/renderer/Inspector.ts",
    "app/renderer/Lights.ts"
   ]
  },
@@ -10687,11 +11370,21 @@
    "app/renderer/Inspector.ts"
   ]
  },
+ "Note off": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
+ },
  "note off <number>": {
   "where": [
    "core/net/midi.ts"
   ],
   "note": "how the message is written: \"note off\" is typed as it is"
+ },
+ "Note on": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
  },
  "Notes": {
   "where": [
@@ -10783,6 +11476,11 @@
  "Nothing is held back": {
   "where": [
    "core/rig/check.ts"
+  ]
+ },
+ "nothing is listening at {address} (the computer there said so)": {
+  "where": [
+   "core/net/hub.ts"
   ]
  },
  "Nothing matches.": {
@@ -10890,6 +11588,16 @@
    "app/renderer/app.ts"
   ]
  },
+ "nothing to send to": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
+ },
+ "Nothing to send to yet: add a device in the Rig": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
+ },
  "nothing to undo": {
   "where": [
    "app/main/host.ts"
@@ -10941,7 +11649,13 @@
  },
  "Number new cues": {
   "where": [
-   "app/renderer/Settings.ts"
+   "app/renderer/Settings.ts",
+   "core/show/change-words.ts"
+  ]
+ },
+ "Number step": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "Obey show control": {
@@ -10976,7 +11690,7 @@
    "app/renderer/Lights.ts",
    "app/renderer/Qirx.ts",
    "core/rig/check.ts",
-   "core/show/diff.ts"
+   "core/show/change-words.ts"
   ],
   "note": "the assistant is switched off, said beside its face"
  },
@@ -11050,7 +11764,7 @@
  },
  "on": {
   "where": [
-   "core/show/diff.ts"
+   "core/show/change-words.ts"
   ],
   "note": "a switch's state, as a change shows it (“Loop: off → on”)"
  },
@@ -11132,6 +11846,11 @@
  "on this computer": {
   "where": [
    "app/renderer/Rig.ts",
+   "app/renderer/Settings.ts"
+  ]
+ },
+ "On this computer it is run as:": {
+  "where": [
    "app/renderer/Settings.ts"
   ]
  },
@@ -11445,20 +12164,37 @@
    "core/rig/devices.ts"
   ]
  },
- "OSC and MIDI. A patch is one piece of equipment, named once.": {
+ "OSC and MIDI: what comes in, and how it is listened for.": {
   "where": [
    "app/renderer/Settings.ts"
   ]
  },
+ "OSC command: {what}": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "note": "{what} is go, panic, pause, resume, next or previous"
+ },
+ "OSC commands": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
  "OSC control": {
   "where": [
-   "app/main/modules/osc-control.ts"
+   "app/main/modules/osc-control.ts",
+   "core/show/change-words.ts"
   ],
   "note": "the name of a module, in Settings ▸ Integrations"
  },
  "OSC control is on": {
   "where": [
    "app/renderer/Settings.ts"
+  ]
+ },
+ "OSC input port": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "OSC out": {
@@ -11488,6 +12224,11 @@
  "Other": {
   "where": [
    "app/renderer/Report.ts"
+  ]
+ },
+ "Other (typed)": {
+  "where": [
+   "app/renderer/Inspector.ts"
   ]
  },
  "Other lines over its length, by lane: { \"pan\": [[seconds, −100…100], …], \"chain.<tool>.<setting>\": [[seconds, value], …] } (a setting of its Sound design that glides, as \"chain.lowpass.hz\"). A lane replaces Pan or that knob while it has points; a third number on a point bends the line to the next (−1 to 1). Drawn on Time & Loops.": {
@@ -11522,6 +12263,16 @@
   ],
   "note": "the short names over a sound-design device's knobs, in a narrow space (Thresh: threshold, Semi: semitones, Pre-dly: pre-delay, Fdbk: feedback)"
  },
+ "outline: every cue. validate: what would not work (exit code 1). simulate: a dry run of GO. apply: edit operations, checked, saved as a version. diff: what changed. check: is it ready. devices: the equipment and its commands.": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
+ },
+ "output": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
  "Output": {
   "where": [
    "app/renderer/Lights.ts",
@@ -11554,6 +12305,11 @@
  "Output {n}, not on this device": {
   "where": [
    "app/renderer/Routing.ts"
+  ]
+ },
+ "Output {n}: {setting}": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "Output device": {
@@ -11657,7 +12413,8 @@
  },
  "Panic fade": {
   "where": [
-   "app/renderer/Settings.ts"
+   "app/renderer/Settings.ts",
+   "core/show/change-words.ts"
   ]
  },
  "Panic on": {
@@ -11668,11 +12425,6 @@
  "Parameters": {
   "where": [
    "core/rig/devices.ts"
-  ]
- },
- "Part of the address. Leave empty and one is made.": {
-  "where": [
-   "app/main/modules/web-remote.ts"
   ]
  },
  "Paste": {
@@ -11735,8 +12487,15 @@
  },
  "Path": {
   "where": [
+   "app/renderer/Inspector.ts",
    "core/show/cue-types.ts"
   ]
+ },
+ "path needs a number": {
+  "where": [
+   "core/net/midi.ts"
+  ],
+  "note": "\"path\" and \"list\" are words typed in the message"
  },
  "Pause": {
   "where": [
@@ -12021,6 +12780,11 @@
    "app/renderer/Sidebar.ts"
   ]
  },
+ "Plays to": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
+ },
  "Plug in {output}, or choose another in Settings ▸ Audio.": {
   "where": [
    "core/rig/check.ts"
@@ -12181,6 +12945,21 @@
  "Problems · {n}": {
   "where": [
    "app/renderer/EditTools.ts"
+  ]
+ },
+ "Program": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
+ },
+ "Program change": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
+ },
+ "Projection": {
+  "where": [
+   "app/renderer/Inspector.ts"
   ]
  },
  "prop": {
@@ -12423,6 +13202,11 @@
    "core/import/qlab.ts"
   ]
  },
+ "Read in from show.json — ⌘Z undoes it": {
+  "where": [
+   "app/renderer/CueList.ts"
+  ]
+ },
  "Read out of what it sends: see REPORT FIELDS. Set whole; at most 12.": {
   "where": [
    "core/rig/devices.ts"
@@ -12569,6 +13353,11 @@
    "app/renderer/app.ts"
   ]
  },
+ "refused": {
+  "where": [
+   "app/main/modules/osc-control.ts"
+  ]
+ },
  "refused the connection": {
   "where": [
    "core/net/hub.ts"
@@ -12607,6 +13396,16 @@
  "Releasing its hotkey or MIDI note is its second trigger.": {
   "where": [
    "core/show/cue-types.ts"
+  ]
+ },
+ "Reload from disk": {
+  "where": [
+   "app/renderer/CueList.ts"
+  ]
+ },
+ "reload show.json from disk": {
+  "where": [
+   "app/main/host.ts"
   ]
  },
  "Reload the window": {
@@ -12751,6 +13550,23 @@
   ],
   "note": "a device's commands that were added, removed, changed"
  },
+ "removed {names}": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "note": "things added to, removed from or changed in a list of the show's settings"
+ },
+ "removed the mics {names}": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "one": "removed the mic {names}"
+ },
+ "removed the sound design preset {name}": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
  "Removed with the {n} cues inside": {
   "where": [
    "app/renderer/CueList.ts"
@@ -12769,6 +13585,16 @@
  "renamed": {
   "where": [
    "core/show/diff.ts"
+  ]
+ },
+ "renamed {old} to {new}": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
+ "renamed the show to {name}": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "Renumber": {
@@ -12932,7 +13758,8 @@
  "Reverb": {
   "where": [
    "app/renderer/Routing.ts",
-   "core/audio/chain.ts"
+   "core/audio/chain.ts",
+   "core/show/change-words.ts"
   ],
   "note": "a sound-design tool (an effect)"
  },
@@ -12983,6 +13810,7 @@
    "app/main/main.ts",
    "app/renderer/EditTools.ts",
    "app/renderer/app.ts",
+   "core/show/change-words.ts",
    "core/ui/places.ts"
   ],
   "note": "the Rig: the page listing the show's equipment and whether each part is ready"
@@ -13266,6 +14094,12 @@
    "app/main/host.ts"
   ]
  },
+ "Save the show to a folder first: the script is a file in it.": {
+  "where": [
+   "app/main/main.ts",
+   "app/renderer/Settings.ts"
+  ]
+ },
  "Save the show to a folder first.": {
   "where": [
    "app/main/host.ts",
@@ -13332,6 +14166,11 @@
  "Saved on this computer": {
   "where": [
    "app/renderer/Settings.ts"
+  ]
+ },
+ "saved the sound design preset {name}": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "Saved: {name}.": {
@@ -13503,6 +14342,11 @@
    "app/renderer/Lights.ts"
   ]
  },
+ "Selecting a cue stands it by": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
  "Semi": {
   "where": [
    "app/renderer/SoundDesign.ts"
@@ -13610,6 +14454,7 @@
  },
  "sends": {
   "where": [
+   "app/renderer/Inspector.ts",
    "app/renderer/Rig.ts"
   ],
   "note": "before a command's message: it \"sends\" this (or it is \"held\" back)"
@@ -13711,6 +14556,11 @@
    "core/rig/check.ts"
   ]
  },
+ "sent; there is no way to know whether it arrived. Press Try and look at it.": {
+  "where": [
+   "core/rig/check.ts"
+  ]
+ },
  "Sent. Thank you.": {
   "where": [
    "app/renderer/Report.ts"
@@ -13797,6 +14647,16 @@
   ],
   "note": "a part of the window, named beside a ring the assistant draws around it"
  },
+ "Settings ▸ Assistant": {
+  "where": [
+   "app/renderer/Drawers.ts"
+  ]
+ },
+ "Settings ▸ Assistant ▸ Let coding agents work on the show is off, so a change made to show.json is not read in. The next save asks before writing over it.": {
+  "where": [
+   "app/renderer/CueList.ts"
+  ]
+ },
  "Settings ▸ Audio": {
   "where": [
    "app/renderer/Sidebar.ts"
@@ -13864,9 +14724,15 @@
    "app/main/main.ts"
   ]
  },
+ "Show Control (MSC)": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
+ },
  "Show feedback": {
   "where": [
-   "app/main/modules/show-feedback.ts"
+   "app/main/modules/show-feedback.ts",
+   "core/show/change-words.ts"
   ],
   "note": "the name of a module, in Settings ▸ Integrations"
  },
@@ -13960,6 +14826,7 @@
  "Show mode: editing is locked": {
   "where": [
    "app/main/host.ts",
+   "app/renderer/CueList.ts",
    "core/light/lighting.ts"
   ]
  },
@@ -14075,6 +14942,21 @@
    "app/renderer/Drawers.ts"
   ]
  },
+ "Show mode: switch to Edit to write it": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
+ },
+ "Show mode: the assistant is asleep, and coding agents may read the show but change and run nothing. These settings are kept; they take effect in Edit mode. Write the guide is for Edit mode too.": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
+ },
+ "Show mode: the mixer is locked": {
+  "where": [
+   "app/renderer/Sidebar.ts"
+  ]
+ },
  "Show mode: the show’s settings are locked. Switch to Edit to change them.": {
   "where": [
    "app/renderer/Settings.ts"
@@ -14090,9 +14972,19 @@
    "app/main/host.ts"
   ]
  },
+ "Show mode. Not ready on the Rig: {items}.": {
+  "where": [
+   "core/rig/check.ts"
+  ]
+ },
  "Show name:": {
   "where": [
    "app/main/main.ts"
+  ]
+ },
+ "Show notes": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "Show the folder": {
@@ -14108,6 +15000,41 @@
  "Show the QIRX": {
   "where": [
    "app/renderer/Settings.ts"
+  ]
+ },
+ "show.json as it was before this save wrote over it (changed outside the app)": {
+  "where": [
+   "core/show/document.ts"
+  ]
+ },
+ "show.json changed outside the app: {what}": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
+ "show.json changed outside the app: {what} ({n} more could not be brought across alone)": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
+ "show.json changed outside the app: {what} (the file as a whole: unsaved changes in the window are not in it)": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
+ "show.json was changed outside the app and that change has not been answered: nothing was saved": {
+  "where": [
+   "core/show/document.ts"
+  ]
+ },
+ "show.json was changed outside the app since it was last saved.": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
+ "show.json was changed outside the app. It is not read in: see the line above the list.": {
+  "where": [
+   "app/main/host.ts"
   ]
  },
  "showing": {
@@ -14148,6 +15075,7 @@
  },
  "Sign in": {
   "where": [
+   "app/renderer/Drawers.ts",
    "app/renderer/Settings.ts"
   ]
  },
@@ -14291,7 +15219,8 @@
  },
  "Sort new sounds by kind": {
   "where": [
-   "app/renderer/Settings.ts"
+   "app/renderer/Settings.ts",
+   "core/show/change-words.ts"
   ]
  },
  "sound": {
@@ -14303,8 +15232,10 @@
  "Sound": {
   "where": [
    "app/main/main.ts",
+   "app/renderer/Inspector.ts",
    "app/renderer/Rig.ts",
-   "core/rig/check.ts"
+   "core/rig/check.ts",
+   "core/show/change-words.ts"
   ],
   "note": "a group of the Rig page’s readiness lines, a heading"
  },
@@ -14324,6 +15255,16 @@
  "Sound design (bypassed)": {
   "where": [
    "app/renderer/Inspector.ts"
+  ]
+ },
+ "Sound design preset {name}": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
+ "Sound design presets": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "Sound design to": {
@@ -14398,6 +15339,11 @@
    "core/audio/mics.ts"
   ],
   "note": "a built-in voice for a microphone"
+ },
+ "Stage": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
  },
  "STAGE BLACKOUT": {
   "where": [
@@ -14622,6 +15568,11 @@
  "Stay": {
   "where": [
    "app/renderer/Mics.ts"
+  ]
+ },
+ "Stay in Show mode": {
+  "where": [
+   "app/renderer/app.ts"
   ]
  },
  "Stays for": {
@@ -14973,7 +15924,13 @@
  },
  "Text": {
   "where": [
+   "app/main/main.ts",
    "core/show/cue-types.ts"
+  ]
+ },
+ "text and hex are sent as typed: Fade from and Fade to do nothing": {
+  "where": [
+   "core/show/show.ts"
   ]
  },
  "text and hex are sent once: the duration does nothing": {
@@ -15246,6 +16203,11 @@
    "app/renderer/CueList.ts"
   ]
  },
+ "The change in the file and your changes touch the same thing: both cannot be kept as they are.": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
  "the chosen output": {
   "where": [
    "app/main/host.ts"
@@ -15271,6 +16233,11 @@
    "core/rig/devices.ts"
   ]
  },
+ "The Command Line (ec)…": {
+  "where": [
+   "app/main/main.ts"
+  ]
+ },
  "the cue": {
   "where": [
    "app/renderer/Lights.ts"
@@ -15279,6 +16246,11 @@
  "The cue": {
   "where": [
    "app/renderer/CueList.ts"
+  ]
+ },
+ "the cue beside it": {
+  "where": [
+   "app/renderer/Sidebar.ts"
   ]
  },
  "The cue it will point at from now on.": {
@@ -15358,6 +16330,11 @@
    "app/renderer/Inspector.ts"
   ]
  },
+ "The eq's bands while its card is switched off: kept, not heard (as \"eq\"). Switched on, they go back to \"eq\".": {
+  "where": [
+   "core/show/cue-types.ts"
+  ]
+ },
  "The error": {
   "where": [
    "app/renderer/Report.ts"
@@ -15376,6 +16353,16 @@
  "The eye of QIRX-G, one of three robot puppets from Endless Forms.": {
   "where": [
    "app/renderer/Settings.ts"
+  ]
+ },
+ "The faded value goes where #v# is.": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
+ },
+ "The faded value is sent as the last argument. Put #v# in the message to place it elsewhere.": {
+  "where": [
+   "app/renderer/Inspector.ts"
   ]
  },
  "the files have not been looked for": {
@@ -15527,6 +16514,16 @@
    "core/ui/places.ts"
   ],
   "note": "a part of the window, named beside a ring the assistant draws around it"
+ },
+ "the Master is at −∞: nothing is heard": {
+  "where": [
+   "core/rig/check.ts"
+  ]
+ },
+ "The Master is up": {
+  "where": [
+   "core/rig/check.ts"
+  ]
  },
  "The message it answers, from its manual": {
   "where": [
@@ -15787,6 +16784,21 @@
    "app/renderer/Report.ts"
   ]
  },
+ "The point on the Path goes where #x# and #y# are.": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
+ },
+ "The point’s time": {
+  "where": [
+   "app/renderer/WaveEdit.ts"
+  ]
+ },
+ "The point’s value": {
+  "where": [
+   "app/renderer/WaveEdit.ts"
+  ]
+ },
  "The reverb comes back on outputs {from}–{to}, and this device has {have}: it is silent": {
   "where": [
    "core/audio/routing.ts"
@@ -15811,6 +16823,11 @@
  "The row is “to look at” below this.": {
   "where": [
    "core/rig/devices.ts"
+  ]
+ },
+ "The script must be in the show folder. Put it there, then choose it.": {
+  "where": [
+   "app/main/main.ts"
   ]
  },
  "The selected cue’s target": {
@@ -15845,11 +16862,6 @@
    "app/renderer/Drawers.ts"
   ]
  },
- "the show changed since this was proposed; ask again": {
-  "where": [
-   "core/show/document.ts"
-  ]
- },
  "The show file": {
   "where": [
    "app/renderer/Settings.ts"
@@ -15878,6 +16890,16 @@
  "the show folder": {
   "where": [
    "app/renderer/Drawers.ts"
+  ]
+ },
+ "The show has changed since this was proposed, and not every part of it can be brought onto the show as it is now. Reject it, and ask again.": {
+  "where": [
+   "core/show/document.ts"
+  ]
+ },
+ "The show has changed since this was proposed, in the same place: {what}. Reject it, and ask again.": {
+  "where": [
+   "core/show/document.ts"
   ]
  },
  "the show has no {kind} bus": {
@@ -15919,6 +16941,13 @@
  "The show’s MIDI output": {
   "where": [
    "app/renderer/Rig.ts"
+  ]
+ },
+ "The show’s script": {
+  "where": [
+   "app/main/main.ts",
+   "app/renderer/Settings.ts",
+   "core/show/change-words.ts"
   ]
  },
  "The sound could not be read.": {
@@ -16167,6 +17196,11 @@
    "app/renderer/app.ts"
   ]
  },
+ "Then a command and the show folder:": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
+ },
  "Then send it from the MIDI device": {
   "where": [
    "app/renderer/Inspector.ts"
@@ -16323,6 +17357,11 @@
    "core/update/updates.ts"
   ]
  },
+ "This cue": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
  "This cue and the cues its continues start": {
   "where": [
    "app/renderer/app.ts"
@@ -16420,6 +17459,11 @@
    "core/rig/script.ts"
   ]
  },
+ "This show was not imported from QLab.": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
  "this show was saved by a newer Endless Cues (file version {version}); update the app to open it": {
   "where": [
    "core/show/show.ts"
@@ -16433,6 +17477,11 @@
  "This show’s": {
   "where": [
    "app/renderer/SoundDesign.ts"
+  ]
+ },
+ "This sound has no tempo of its own: its bars are those of {cue}, which plays beside it": {
+  "where": [
+   "app/renderer/Sidebar.ts"
   ]
  },
  "Those settings are the ones this show already has.": {
@@ -16492,6 +17541,11 @@
   ],
   "note": "the inspector's tabs"
  },
+ "Time left": {
+  "where": [
+   "app/renderer/Sidebar.ts"
+  ]
+ },
  "time needs hours:minutes:seconds:frames (00:00:05:00)": {
   "where": [
    "core/net/midi.ts"
@@ -16501,6 +17555,7 @@
  "Timecode": {
   "where": [
    "app/renderer/Triggers.ts",
+   "core/show/change-words.ts",
    "core/show/cue-types.ts"
   ]
  },
@@ -16530,6 +17585,16 @@
    "app/renderer/Settings.ts"
   ],
   "note": "an output that can be held back for a rehearsal (short: a chip in the title bar)"
+ },
+ "Timecode rate": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
+ "Timecode source": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
  },
  "timecode trigger": {
   "where": [
@@ -16563,7 +17628,8 @@
  },
  "Title": {
   "where": [
-   "app/renderer/Settings.ts"
+   "app/renderer/Settings.ts",
+   "core/show/change-words.ts"
   ]
  },
  "title bar": {
@@ -16658,6 +17724,12 @@
   ],
   "note": "a setting of a sound-design tool, under its knob"
  },
+ "took {n} lines off Before the show": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "one": "took a line off Before the show"
+ },
  "Tools": {
   "where": [
    "app/main/main.ts"
@@ -16719,6 +17791,11 @@
    "app/renderer/Triggers.ts"
   ]
  },
+ "trim": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
  "Trim": {
   "where": [
    "app/renderer/Mics.ts"
@@ -16758,6 +17835,7 @@
  },
  "Turn on": {
   "where": [
+   "app/renderer/CueList.ts",
    "app/renderer/app.ts"
   ]
  },
@@ -16783,6 +17861,18 @@
    "app/renderer/Drawers.ts"
   ]
  },
+ "turned {what} off": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "note": "a setting changed, in a version's note (“turned the limiter on”, “Panic fade: 2”)"
+ },
+ "turned {what} on": {
+  "where": [
+   "core/show/change-words.ts"
+  ],
+  "note": "a setting changed, in a version's note (“turned the limiter on”, “Panic fade: 2”)"
+ },
  "Turned down": {
   "where": [
    "app/renderer/CueList.ts"
@@ -16796,6 +17886,16 @@
  "Turned down: {name}, with {also}": {
   "where": [
    "app/renderer/Drawers.ts"
+  ]
+ },
+ "turned the mic rig off": {
+  "where": [
+   "core/show/change-words.ts"
+  ]
+ },
+ "turned the mic rig on": {
+  "where": [
+   "core/show/change-words.ts"
   ]
  },
  "Turns down breaths between lines, a hard s, and shouts. Its levels are fixed for a head mic.": {
@@ -17085,9 +18185,19 @@
    "app/renderer/Settings.ts"
   ]
  },
+ "Value": {
+  "where": [
+   "app/renderer/Inspector.ts"
+  ]
+ },
  "Values": {
   "where": [
    "app/renderer/Rig.ts"
+  ]
+ },
+ "Velocity": {
+  "where": [
+   "app/renderer/Inspector.ts"
   ]
  },
  "Version {v} is out.": {
@@ -17146,6 +18256,7 @@
  },
  "Video": {
   "where": [
+   "app/renderer/Inspector.ts",
    "app/renderer/Settings.ts",
    "core/show/cue-types.ts",
    "core/ui/places.ts"
@@ -17181,6 +18292,7 @@
  "voice": {
   "where": [
    "app/renderer/Mics.ts",
+   "core/show/change-words.ts",
    "core/show/cue-types.ts"
   ],
   "note": "a choice in a list, shown as is in English (a value: translate it as a short word)"
@@ -17349,7 +18461,7 @@
    "core/import/qlab.ts"
   ]
  },
- "was a Mic cue: it is one here too, on this computer’s default input; choose its input and its bus": {
+ "was a Mic cue: it is one here too, disarmed until you choose its input (its Mic tab) and arm it; check its bus": {
   "where": [
    "core/import/qlab.ts"
   ]
@@ -17421,13 +18533,19 @@
  },
  "Web remote": {
   "where": [
-   "app/main/modules/web-remote.ts"
+   "app/main/modules/web-remote.ts",
+   "core/show/change-words.ts"
   ],
   "note": "the name of a module, in Settings ▸ Integrations"
  },
  "What a light shows at power-on, before anyone has told it anything: { r, g, b (0–255), level (0–1), effect (steady, breathe, pulse, flicker) }. Default: warm white at 40%, steady.": {
   "where": [
    "core/kit/kit.ts"
+  ]
+ },
+ "What came across from QLab, and what did not": {
+  "where": [
+   "app/renderer/EditTools.ts"
   ]
  },
  "What each bus carries": {
@@ -17546,6 +18664,11 @@
    "core/show/cue-types.ts"
   ]
  },
+ "Where a value starts: sent as the last argument, or where #v# is.": {
+  "where": [
+   "core/show/cue-types.ts"
+  ]
+ },
  "where it is now": {
   "where": [
    "app/renderer/Tempo.ts"
@@ -17559,6 +18682,11 @@
  "Where it is, what powers it.": {
   "where": [
    "core/rig/devices.ts"
+  ]
+ },
+ "Where the value lands. No duration: sent once.": {
+  "where": [
+   "core/show/cue-types.ts"
   ]
  },
  "Where Video, Text and Camera cues are drawn.": {
@@ -17665,22 +18793,17 @@
    "app/renderer/CueList.ts"
   ]
  },
- "With #v#: the fade. Without: repeats this long. 0: once.": {
+ "With {flag} it works on a show folder without the app. To reach the running app (its state, GO in Edit mode), turn on Settings ▸ Assistant ▸ Let coding agents work on the show.": {
   "where": [
-   "core/show/cue-types.ts"
-  ]
- },
- "With #v#: where it lands. No duration: sent once.": {
-  "where": [
-   "core/show/cue-types.ts"
-  ]
- },
- "With #v#: where it starts.": {
-  "where": [
-   "core/show/cue-types.ts"
+   "app/renderer/Settings.ts"
   ]
  },
  "With #x# #y#: points as x,y, at an even speed: 0,0 1,0 1,1.": {
+  "where": [
+   "core/show/cue-types.ts"
+  ]
+ },
+ "With a value to fade: the fade. Without: repeats this long. 0: once.": {
   "where": [
    "core/show/cue-types.ts"
   ]
@@ -17693,6 +18816,11 @@
  "With auto-continue: wait this long, then start the next cue.": {
   "where": [
    "core/show/cue-types.ts"
+  ]
+ },
+ "With Fade from or Fade to, the value is sent as the last argument, or where #v# is.": {
+  "where": [
+   "app/renderer/Inspector.ts"
   ]
  },
  "With Fade to: how long it takes.": {

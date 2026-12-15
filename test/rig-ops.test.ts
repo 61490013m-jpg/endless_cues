@@ -40,7 +40,7 @@ test('device.add and device.set are held to the same checks, and say what to sen
   refused(doc, [{ op: 'device.set', id: 'lamp', props: { name: 'L' } }], /no device with the id “lamp” \(the show has: lantern_a\)/);
   refused(doc, [{ op: 'device.set', id: 'lantern_a', props: { test: 'explode' } }], /test is the id of one of its commands/);
   refused(doc, [{ op: 'device.set', id: 'lantern_a', props: { name: null } }], /a device needs a name/);
-  refused(doc, [{ op: 'device.set', id: 'lantern_a', host: '10.0.0.9' } as unknown as Op], /“host” is not something a device\.set takes \(it takes: id, props\)/);
+  refused(doc, [{ op: 'device.set', id: 'lantern_a', host: '10.0.0.9' } as unknown as Op], /“host” is not something a device\.set takes \(it takes: id, props, ref\)/);
   refused(doc, [{ op: 'device.remove', id: 'lamp' }], /no device with the id “lamp”/);
   // the device list is not a setting to be set
   refused(doc, [{ op: 'show.set', path: 'settings.rig.devices', value: [] }], /devices are added and changed with device\.add, device\.set and device\.remove, not show\.set/);
@@ -57,6 +57,20 @@ test('device.set sets fields (null clears; commands, reports and alive whole), d
   assert.deepEqual(r.devices.removed, ['lantern_a']);
   assert.deepEqual(show.problems(r.doc).map((p) => [p.id, p.level, p.why]), [[r.refs.q, 'error', 'its device is gone']]);
   assert.equal(show.toEngineDoc(r.doc).lists[0].cues[0].broken, 'its device is gone');
+});
+
+test('a device renamed before anything names it takes an id from its new name; once a cue names it, the id stays', () => {
+  let r = applyOps(show.newShow('t'), [{ op: 'device.add', device: { name: 'New device' } }]);
+  assert.deepEqual(r.devices.added, ['new_device']);
+  r = applyOps(r.doc, [{ op: 'device.set', id: 'new_device', ref: 'it', props: { name: 'Resolume' } }]);
+  assert.deepEqual([devices.list(r.doc).map((d) => d.id), r.refs.it], [['resolume'], 'resolume']);
+  assert.deepEqual(r.devices, { added: ['resolume'], changed: [], removed: ['new_device'] });
+  // named by a cue: renaming it keeps the id (the cue still names it)
+  r = applyOps(r.doc, [{ op: 'cue.add', cue: { type: 'network', number: '1', patch: 'resolume' } }, { op: 'device.set', id: 'resolume', ref: 'it', props: { name: 'Resolume Arena' } }]);
+  assert.deepEqual([devices.list(r.doc)[0].id, devices.list(r.doc)[0].name, r.refs.it], ['resolume', 'Resolume Arena', 'resolume']);
+  // an id given by hand (not the one its name makes) is kept whatever it is called
+  r = applyOps(show.newShow('t'), [{ op: 'device.add', device: { id: 'proj', name: 'Projector' } }, { op: 'device.set', id: 'proj', props: { name: 'Left projector' } }]);
+  assert.equal(devices.list(r.doc)[0].id, 'proj');
 });
 
 test('the checklist and the script are ordinary settings; the whole rig may come in a settings file, checked', () => {

@@ -109,6 +109,8 @@ export interface CueFields {
   outputs?: Matrix;
   /** EQ: Four bands on this one sound: { low, mid, mid2, high } (a low shelf at 250 Hz, bells at 1 kHz and 3 kHz, a high shelf at 4 kHz). A band is a level in dB (−40 takes it out), or { db, hz, q } to move it: "mid": { "db": 4, "hz": 1800, "q": 2 }. Empty: none. (audio, mic, video) */
   eq?: Eq;
+  /** EQ (switched off): The eq's bands while its card is switched off: kept, not heard (as "eq"). Switched on, they go back to "eq". (audio, mic, video) */
+  eqOff?: Eq;
   /** Sound design: The tools this one sound is played through, one entry per tool in use, always run in this order: highpass { hz, slope }, lowpass { hz, slope }, gate { threshold, range, attack, hold, release }, comp { threshold, ratio, attack, release, makeup }, drive { db, tone, out }, crush { bits, hz }, pitch { semitones, cents }, chorus { rate, depth, delay, feedback, mix }, tremolo { rate, depth }, autopan { rate, depth }, stereo { width, invert }, delay { time, feedback, tone, pingpong, mix }, reverb { size, decay, predelay, mix, file }. As in { "highpass": { "hz": 300, "slope": 24 }, "reverb": { "decay": 2.5, "mix": 0.3 }, "tail": true }. A tool with "on": false keeps its settings and is out of the path; "bypass": true takes the whole chain out; "tail": true lets a reverb or a delay ring out after the sound stops. The cue’s eq runs after the filters. Empty: the sound plays as it is. (audio, mic, video) */
   chain?: Chain;
   /** Markers: Named places on the waveform: [{at, name}]. (audio) */
@@ -181,15 +183,15 @@ export interface CueFields {
   to?: string | number;
   /** Then start next: The next cue starts as this pass ends. Leave Continue at none. (devamp) */
   startNext?: boolean;
-  /** Patch: From Settings ▸ Integrations ▸ Network. (network) */
+  /** Patch: A device from the Rig (or a patch of an older show). (network) */
   patch?: string;
   /** Message is: text: as typed (\r, \n, \x41). hex: bytes (FE 01 0A). Both sent once. (network) */
   format?: "osc" | "text" | "hex";
-  /** Message: Address, then arguments (\T true, \F false). #v# fades; #x# #y# follow Path. (network) */
+  /** Message: Address, then arguments (\T true, \F false). A faded value goes last, or where #v# is; #x# #y# follow Path. (network) */
   message?: string;
-  /** Fade from: With #v#: where it starts. (network) */
+  /** Fade from: Where a value starts: sent as the last argument, or where #v# is. (network) */
   fadeFrom?: number;
-  /** Fade to: With #v#: where it lands. No duration: sent once. (network, device, midi) */
+  /** Fade to: Where the value lands. No duration: sent once. (network, device, midi) */
   fadeTo?: number;
   /** Fade curve (network, device) */
   curve?: "linear" | "s-curve" | "ease-in" | "ease-out";

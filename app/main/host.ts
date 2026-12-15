@@ -27,6 +27,7 @@ import * as osc from '../../core/net/osc';
 import * as midi from '../../core/net/midi';
 import type { MidiMessage } from '../../core/net/midi';
 import type { PlayoutMessage } from '../../core/net/playout';
+import * as networkCue from '../../core/net/network-cue';
 import type { HubFrom, HubReply, MonitorEntry } from '../../core/net/hub';
 import type { TrustRecord } from '../../core/show/trust';
 import type { ToolContext, ToolInput } from '../../core/assistant/tools';
@@ -44,7 +45,7 @@ import * as oscCommands from '../../core/net/commands';
 import { createTransport } from '../../core/timecode/transport';
 import type { LtcCmd } from '../../core/timecode/transport';
 import type { createAssistant, AssistantView } from '../../core/assistant/assistant';
-import type { Cue, CueList, CueType, Modules, Region, ShowDoc } from '../../core/show/types';
+import type { Cue, CueList, CueType, ImportedFrom, Modules, Region, ShowDoc } from '../../core/show/types';
 import type { Problem } from '../../core/show/show';
 import type { FieldChange, Change } from '../../core/show/diff';
 import type { ChangeView } from '../../core/show/take';
@@ -53,7 +54,7 @@ import type { EngineCue } from '../../core/engine/cue-engine';
 import type { AppConfig } from './main';
 import type { importQlab } from '../../core/import/qlab';
 import { triggersOf, clockDue } from '../../core/show/triggers';
-import { t, tn, english } from '../../core/i18n/i18n';
+import { t, tn, english, inSentence } from '../../core/i18n/i18n';
 const MODULES: ModuleDef[] = [require('./modules/osc-control') as typeof import('./modules/osc-control'), require('./modules/lighting-desk') as typeof import('./modules/lighting-desk'), require('./modules/web-remote') as typeof import('./modules/web-remote'), require('./modules/show-feedback') as typeof import('./modules/show-feedback'), require('./modules/backup-link') as typeof import('./modules/backup-link')];
 
 const TICK_MS = 100;
@@ -75,14 +76,17 @@ import * as Chain from '../../core/audio/chain';
 import * as cartOf from '../../core/show/cart';
 import * as sections from '../../core/show/sections';
 import * as backups from '../../core/show/backups';
-import { collect, collectedText } from '../../core/show/collect';
+import { collect, collectedText, reaim } from '../../core/show/collect';
 import { atomicWrite } from '../../core/show/versions';
+import * as versionStore from '../../core/show/versions';
 import { applyOps } from '../../core/show/ops';
 import * as showTemplates from '../../core/show/show-templates';
 import { PlayLog, CSV_HEAD, csvLine, toCsv } from '../../core/engine/playlog';
 import { ShowLog, bareLines } from '../../core/log/show-log';
 import { createGoGuard } from '../../core/engine/go-guard';
 import * as showCheck from '../../core/show/check';
+import * as rigCheck from '../../core/rig/check';
+import type { CheckItem } from '../../core/rig/check';
 import * as runFrom from '../../core/engine/run-from';
 import * as rigDevices from '../../core/rig/devices';
 import { createRig } from './rig-service';
@@ -109,7 +113,7 @@ const PEAK_BINS = 1600, PEAK_DETAIL = 8000;      // a waveform's slices: for a s
 
 // ── the host's commands: what `cmd` takes, by `op` ──────────────────────
 /** Any command may name a cue, by id or by number, and say who sent it (`from`: 'osc', 'web-remote', 'midi', …). */
-type CueNamed = { id?: string | null; number?: string | null; from?: string };
+type CueNamed = { id?: string | null; number?: string | null; from?: string; sender?: string };
 type Bar = 'bar' | 'beat';
 /** Where new cues go: after a cue, inside a group, at the end of a list, on a cart's button. */
 type Placing = { after?: string | null; before?: string | null; parent?: string | null; list?: string | null; cell?: string | null };
@@ -166,7 +170,7 @@ interface Commands {
   // the network and MIDI
   'net-test': { patch: string; text?: string };
   'net-send': { patch?: string | null; text: string };
-  'net-monitor': { since?: number };
+  'net-monitor': { since?: number; beats?: boolean };
   'net-clear': {};
   'osc-learn': { ms?: number };
   'osc-learn-cancel': {};
@@ -181,8 +185,12 @@ interface Commands {
   peaks: { file: string; detail?: boolean };
   // versions
   versions: {};
-  save: { note?: string };
-  'save-version': { note?: string };
+  /** `over`: write over a change made to show.json outside the app (what it held is kept as a version first);
+   *  `asking: false`: never put the question about such a change (an agent's save): refused instead */
+  save: { note?: string; over?: boolean; asking?: boolean };
+  'save-version': { note?: string; over?: boolean; asking?: boolean };
+  /** show.json changed outside the app: what changed comes into the show (the person's choice; outside.ts) */
+  'reload-disk': {};
   revert: {};
   unset: { path: string };
   'compare-version': { id: string; other?: string | null };
@@ -190,7 +198,7 @@ interface Commands {
   // proposals, the assistant, pointing
   accept: { id?: string | null; keys?: string[] };
   reject: { id?: string | null; keys?: string[] };
-  ask: { text: string };
+  ask: { text: string; helper?: boolean };
   point: { target: string; cue?: string | null; say?: string };
   pointed: { id: number; ok?: boolean; why?: string; instead?: string };
   'assistant-reset': {};
@@ -221,7 +229,7 @@ interface Commands {
   'settings-import': { file: Parameters<typeof showTemplates.settingsOps>[0] };
   'prop-files': { device: string; options?: Record<string, unknown> };
   'agent-guide': {};
-  'import-seen': {}; 'added-seen': {};
+  'import-seen': {}; 'import-report': {}; 'added-seen': {};
   state: {};
 }
 /** A command of the host's own, by its op. */
@@ -299,7 +307,9 @@ interface HostRun {
   ducking?: boolean; ducked?: string[]; duckOn?: boolean; voices?: number; cuePeaks?: Record<string, number>;
   monitorPeak?: number | null; monitor?: { on: boolean; wanted: boolean; out: number };
   ltcIn?: string;
-  imported?: ImportReport | null;
+  imported?: ImportReport | ImportedFrom | null;      // (the report as the import made it, or as the show keeps it: File ▸ Import Report…)
+  /** show.json changed outside the app and not read in (agents are not let in): what changed, for the line that says so */
+  outside?: { what: string; at: number } | null;
   added?: { at: number; items: { id: string; name: string; kind: string | null; why: string; bus: string; loop: boolean; template: boolean }[] } | null;
   point?: (PointAt & { id: number; at: number }) | null;
 }
@@ -316,8 +326,10 @@ export type PointAt = Place & { say?: string; cue?: string | null };
 interface Pointed { ok: boolean; why: string; instead?: string }
 /** A sound the engine is playing, as `active()` lists it (with its loop regions held and armed). */
 type ActiveSound = Extract<ReturnType<CueEngine['active']>[number], { holding: unknown }>;
+/** Cues with no target whose default name says what they do (cue-types.ts defaultName): the list's Target column shows it. */
+const DOES = new Set(['device', 'midi', 'midifile', 'timecode', 'light', 'mics', 'script', 'text', 'camera', 'mic']);
 /** A pending change (core/show/diff.ts), whichever kind it is. */
-type AnyChange = { kind: string; id?: string; path?: string; label?: string; from?: unknown; to?: unknown; count?: number; fields?: FieldChange[] };
+type AnyChange = { kind: string; id?: string; path?: string; label?: string; text?: string; from?: unknown; to?: unknown; count?: number; fields?: FieldChange[] };
 /** A row of the cue list as the window draws it. */
 export interface Row { id: string; depth: number; parent: string | null; type: string; number: string; name: string; notes: string; color: string }
 /** A cue as the window is sent it: without its beat grid (`beats`, `downbeats`: the engine's business), saying whether it has one. */
@@ -388,14 +400,19 @@ export interface HostOptions {
   nativeBinary?: string | null;
   /** how it is started (a test's fake; child_process.spawn otherwise) */
   spawnNative?: Spawn;
+  /** a question put to the person (main.ts `ask`: a dialog, or a test run's answers): the place of the button pressed */
+  ask?: ((o: { type?: 'warning' | 'question'; message: string; detail?: string; buttons: string[]; defaultId?: number; cancelId?: number }) => number) | null;
 }
 
-function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke = false, net = false, devices = false, assistant = null, trash = null, screen = null, userDir = null, nativeBinary = null, spawnNative = spawnChild }: HostOptions) {
+function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke = false, net = false, devices = false, assistant = null, trash = null, screen = null, userDir = null, nativeBinary = null, spawnNative = spawnChild, ask = null }: HostOptions) {
   // A show with no folder yet is journalled whole in this computer's settings folder (core/show/document.ts), and
   // offered back the next time the app starts if it never reached a folder: a crash, or a power cut, in the first
   // hour of work on a new or an imported show loses nothing. (The show the app starts on is one such.)
   const untitledJournal = userDir ? path.join(userDir, 'untitled.unsaved.json') : null;
   let document = new ShowDocument({ journalFile: untitledJournal });
+  /** A show started from something (a QLab workspace): it, as it came in, kept as the first version when the show is
+   *  first saved to a folder. */
+  let startedAs: { doc: ShowDoc; note: string } | null = null;
   let clip: ReturnType<typeof clipboard.take> | null = null;     // the cue clipboard: kept here, not with the show, so a paste can land in another show
   let rev = 0;                      // bumps whenever the document changes
   let audioWin: Win | null = null;
@@ -405,7 +422,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   const showLog = new ShowLog({ version: require('../../package.json').version });
   let goFrom = '', startFrom = '';  // who sent the GO, or what started a cue, while the engine is told (its own GO and START lines carry it)
   const FROM: Record<string, string> = { osc: 'OSC control', 'osc-command': 'an OSC show command', 'web-remote': 'the web remote', midi: 'a MIDI show command', msc: 'MIDI Show Control', backup: 'the main computer', hotkey: 'its hotkey', cart: 'the cart', assistant: 'the assistant', remote: 'a remote' };
-  const fromText = (f?: string) => (f ? FROM[f] || String(f) : 'this window');
+  const fromText = (f?: string, sender?: string) => (f ? `${FROM[f] || String(f)}${sender ? ` (${sender})` : ''}` : 'this window');
   // double-GO protection, whichever way a GO or a trigger arrives (core/engine/go-guard.ts)
   const goGuard = createGoGuard({ now: () => Date.now(), secs: () => document.doc.settings.go.doubleGoProtection });
   /** A cue started by something other than GO (its trigger, a cart, a remote): the same trigger again within the
@@ -659,6 +676,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     midi: { inputs: [], outputs: [], error: '' },
   };
   const lightFails = new Map<string, string>();     // light cue id -> why its last GO did not reach the desk
+  const netFails = new Map<string, string>();       // network or device cue id -> what is wrong with its last message (said on its row)
   const lastLoad = new Map<string, number>();       // cue id -> the time it was last loaded to (Load to Time offers it again)
   const probeWaits = new Map<string, (secs: number) => void>();     // a file being measured before it is added -> its resolver
   const listeners = new Set<() => void>();
@@ -970,9 +988,29 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
 
   /** A Network cue: one OSC message to its patch (or to a device, which may ask for each command to be sent again: rig-service.ts). */
   function sendNetwork(message: string, cue?: EngineCue) {
-    rig.send(cue && cue.patch ? cue.patch : null, message, { label: cue ? `${cue.number || ''} ${cue.name || ''}`.trim() : '', format: (cue && cue.format) || 'osc',
-      faded: !!cue && (/#[vxy]#/.test(String(cue.message || '')) || Number(cue.duration) > 0) });       // (a value on its way somewhere is never sent twice)
+    const label = cue ? `${cue.number || ''} ${cue.name || ''}`.trim() : '';
+    const entry = rig.send(cue && cue.patch ? cue.patch : null, message, { label, format: (cue && cue.format) || 'osc', cue: cue ? cue.id : '',
+      faded: !!cue && (/#[vxy]#/.test(String(cue.message || '')) || networkCue.fades(cue) || Number(cue.duration) > 0) });       // (a value on its way somewhere is never sent twice)
+    if (!cue) return;
+    // what went where, in the show log (a fade's thirty messages a second: its first only)
+    const fading = Number(cue.duration) > 0, was = netFails.get(cue.id), at = Date.now();
+    const first = !fading || !(at - (lastSent.get(cue.id) || 0) < (Number(cue.duration) + 0.5) * 1000);
+    if (first && fading) lastSent.set(cue.id, at);
+    if (first) showLog.add(entry.ok ? 'cue' : entry.held ? 'ignored' : 'warning', `→ ${nameOf(cue.id)} sent ${entry.text} to ${entry.who || 'no patch'}${entry.ok ? '' : `: ${entry.why || 'not sent'}`}`, { cue: cue.number });
+    // the cue's row says when its last message did not arrive, or went to a device that is not answering
+    if (!entry.ok && !entry.held) netFails.set(cue.id, t('its last message was not sent: {why}', { why: entry.why || '' }));
+    else if (entry.ok && cue.patch && rig.silent(cue.patch)) netFails.set(cue.id, t('its last message went to {device}, which is not answering', { device: (rigDevices.find(document.doc, cue.patch) || { name: cue.patch }).name }));
+    else netFails.delete(cue.id);
+    if (was !== netFails.get(cue.id)) schedulePush();
   }
+  const lastSent = new Map<string, number>();       // a fading cue -> when its first message of this run was logged
+  // a message already sent that the system said did not arrive (nothing listening there): on its cue's row, and in the log
+  hub.onFailed((e) => {
+    if (!e.cue || !engine.byId.has(e.cue)) return;
+    netFails.set(e.cue, t('its last message did not arrive: {why}', { why: e.why || '' }));
+    showLog.add('warning', `${nameOf(e.cue)}: ${e.text} did not arrive: ${e.why || ''}`, { cue: (engine.byId.get(e.cue) || {}).number });
+    schedulePush();
+  });
   // an incoming message set to a show command (Settings ▸ Integrations ▸ Network ▸ Incoming OSC) does it, whoever sent it
   hub.onMessage((msg) => {
     const hits = oscCommands.commandsFor(document.doc.settings.network.commands, msg);
@@ -980,12 +1018,12 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     return hits.length > 0;
   });
   // an incoming message that is a cue's trigger fires that cue (the playhead stays where it is)
-  hub.onMessage((msg) => {
+  hub.onMessage((msg, from) => {
     let fired = false;
     for (const id of firedBy(triggers, msg)) {
       if (!engine.byId.has(id)) continue;
-      log(`[network] ${msg.address} fires ${id}`);
-      startBy(id, `OSC ${msg.address}`);
+      log(`[network] ${msg.address} from ${from.address}:${from.port} fires ${id}`);
+      startBy(id, `OSC ${msg.address} from ${from.address}:${from.port}`, `OSC ${msg.address}`);       // (a bounce is the same message, from whichever port)
       fired = true;
     }
     return fired;
@@ -1195,11 +1233,11 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     // (a show with no folder that is being left: whoever replaces it has asked, or it has just been saved to a folder)
     if (document && document !== doc && !document.showDir) document.dropJournal();
     document = doc;
-    state.imported = null;
+    state.imported = null; state.outside = null; startedAs = null;
     if (!keep) { mixLevels.clear(); micsLive = {}; micsTakes = null; if (micsTake) micsRecord(false); }       // (Mute all is kept: the operator's hand, lifted only by them)
     document.on('change', ({ reason }: { reason: string }) => applyDocument(reason));
     document.on('proposal', () => schedulePush());
-    if (!keep) { stopRecording(); playlog.endAll(); transport.stop(); engine.reset(); audioCmd({ op: 'stopAll' }); stage.clear(); lightFails.clear(); lastLoad.clear(); rig.opened(); }
+    if (!keep) { stopRecording(); playlog.endAll(); transport.stop(); engine.reset(); audioCmd({ op: 'stopAll' }); stage.clear(); lightFails.clear(); netFails.clear(); lastSent.clear(); lastLoad.clear(); rig.opened(); }
     // a sitting of the show log for each show opened (an untitled show's goes in this computer's own logs folder)
     if (!keep || document.showDir !== showLogFor) { showLogFor = document.showDir; showLog.open(document.showDir ? path.join(document.showDir, 'logs') : userDir ? path.join(userDir, 'logs') : null, document.doc.title); }
     lastBackupAt = Date.now();
@@ -1208,11 +1246,15 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   }
 
   // ── modules ───────────────────────────────────────────────────────────
-  // The web remote's key when the show has none of its own: the same for a show every time it opens on this
-  // computer, and not to be worked out from the show's id alone (OSC control tells anyone who asks /workspaces
-  // what that is). So it is made with a secret of this computer's, kept in its config.json.
+  // The web remote's key is this computer's, never the show's (a key that lets anyone press GO does not belong in a
+  // file that is shared or put in git): the same for a show every time it opens on this computer, and not to be worked
+  // out from the show's id alone (OSC control tells anyone who asks /workspaces what that is). So it is made with a
+  // secret of this computer's, kept in its config.json; a key an older app had written into the show is kept there too
+  // (`remoteKeys`), so a tablet given that address goes on working.
   let remoteSalt = '';
   function remoteKey() {
+    const kept = ((getConfig() || {}).remoteKeys || {})[document.doc.id];
+    if (kept) return kept;
     if (!remoteSalt) {
       remoteSalt = String((getConfig() || {}).remoteSalt || '');
       if (!/^[0-9a-f]{32}$/.test(remoteSalt)) { remoteSalt = require('crypto').randomBytes(16).toString('hex'); saveConfig({ remoteSalt }); }
@@ -1531,7 +1573,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     if (ops.length) document.edit(ops, { label: ops.length === 1 ? 'tempo found' : `tempo found in ${ops.length} sounds` });
     // say what was not found, and where: a sound with no steady pulse, or one this could not choose a reading for
     const none = cues.filter((c) => !(results[c.id] && results[c.id]!.confidence >= MIN_CONFIDENCE)).map((c) => c.name || path.basename(String(c.file)).replace(/\.[a-z0-9]+$/i, ''));
-    if (cues.length > 1 || none.length) notice(none.length ? tn(cues.length, 'Tempo found in {found} of {n}. Not in: {names}. Check the bar lines in each Clip view.', 'Tempo found in {found} of {n}. Not in: {names}. Check the bar lines in each Clip view.', { found: ops.length, names: `${none.slice(0, 4).join(', ')}${none.length > 4 ? '…' : ''}` })
+    if (cues.length === 1 && none.length) notice(t('No steady beat found in {name}, so no tempo was given to it.', { name: none[0] }), 9000);
+    else if (cues.length > 1 || none.length) notice(none.length ? tn(cues.length, 'Tempo found in {found} of {n}. Not in: {names}. Check the bar lines in each Clip view.', 'Tempo found in {found} of {n}. Not in: {names}. Check the bar lines in each Clip view.', { found: ops.length, names: `${none.slice(0, 4).join(', ')}${none.length > 4 ? '…' : ''}` })
       : tn(cues.length, 'Tempo found in {found} of {n}. Check the bar lines in each Clip view.', 'Tempo found in {found} of {n}. Check the bar lines in each Clip view.', { found: ops.length }), 9000);
     return { looked: cues.length, found: ops.length, results };
   }
@@ -1552,19 +1595,23 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   }
 
   // ── what the views are sent ───────────────────────────────────────────
-  let rowsFor = -1, rows: Row[] = [], labels: Record<string, string> = {}, docForView: ViewDoc | null = null, docProblems: Problem[] = [], triggerRows: TriggerRow[] = [], carts: Record<string, ReturnType<typeof cartOf.layout>> = {};
+  let rowsFor = -1, rows: Row[] = [], labels: Record<string, string> = {}, does: Record<string, string> = {}, docForView: ViewDoc | null = null, docProblems: Problem[] = [], triggerRows: TriggerRow[] = [], carts: Record<string, ReturnType<typeof cartOf.layout>> = {};
   let fadeStops: string[] = [];               // Fade cues that stop their target because they were left alone (a fade to silence: cueTypes.stopsTarget)
   function derive() {
     if (rowsFor === rev) return;
     rowsFor = rev;
     const doc = document.doc;
     const { byId } = show.index(doc);
-    rows = []; labels = {};
+    rows = []; labels = {}; does = {};
     const list = doc.lists.find((l) => l.name === engine.listName) || doc.lists[0];
     const go = (cues: Cue[], depth: number, parent: string | null) => {
       for (const c of cues) {
         const name = c.name || cueTypes.defaultName(c, byId);
         labels[c.id] = name;
+        // what a cue with no target does, for the list's Target column: a named Device cue still says "Lantern A ▸ Effect (breathe)"
+        // (an unnamed one is already called that); a Mix cue its faders
+        if (c.type === 'mix' && c.levels && Object.keys(c.levels).length) does[c.id] = Object.entries(c.levels).map(([b, d]) => `${(doc.settings.audio.buses.find((x) => x.id === b) || { name: b }).name} ${Number(d) > 0 ? '+' : ''}${String(d).replace('-', '−')} dB`).join(', ');
+        else if (c.name && DOES.has(c.type)) does[c.id] = cueTypes.defaultName({ ...c, name: '' }, byId);
         rows.push({ id: c.id, depth, parent, type: c.type, number: c.number || '', name, notes: c.notes || '', color: c.color || '' });
         if (c.children) go(c.children, depth + 1, c.id);
       }
@@ -1593,17 +1640,18 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     const onShare = (id: string) => { const c = engine.byId.get(id); return away && !!c && trust.isRemote(c.file); };
     const missing: Problem[] = e.problems.filter((p) => /^missing file/.test(p.why)).map((p) => ({ id: p.id, level: 'error', why: onShare(p.id) ? t('its file is on another computer: not opened until you turn on this show’s network features') : copyFail(p.id) ? t('its file cannot be played: it is {why}', { why: copyFail(p.id)! }) : noFormat(p.id) ? t('its file cannot be played here: convert it (the manual says to what)') : t('its file is missing') }));
     for (const [id, why] of lightFails) if (engine.byId.has(id)) missing.push({ id, level: 'warning', why: t('its last GO did not reach the lighting desk: {why}', { why }) });
+    for (const [id, why] of netFails) if (engine.byId.has(id)) missing.push({ id, level: 'warning', why });
     e.lastLoad = (e.playhead && lastLoad.get(e.playhead)) || 0;
     for (const p of lost()) if (p.id && engine.byId.has(p.id)) missing.push(p as Problem);
     const noOut = (b: Bus) => (Number(b.out) > 1 && Number(b.out) + 1 > state.outputs);
     const a = document.doc.settings.audio;
     return {
       rev,
-      ...(full ? { doc: docForView, labels, triggers: triggerRows, carts, fadeStops } : {}),
+      ...(full ? { doc: docForView, labels, does, triggers: triggerRows, carts, fadeStops } : {}),
       rows,
       show: { title: document.doc.title, dir: document.showDir, untitled: !document.showDir, dirty: document.dirty, recovered: document.recovered,
               // what is pending, change by change: the view marks each changed control and can put one back
-              unsaved: document.unsaved().map((c: AnyChange) => ({ kind: c.kind, id: c.id || null, path: c.path || null, label: c.label || c.path, from: c.from, to: c.to, count: c.count || 0,
+              unsaved: document.unsaved().map((c: AnyChange) => ({ kind: c.kind, id: c.id || null, path: c.path || null, label: c.label || '', text: c.text || '', from: c.from, to: c.to, count: c.count || 0,
                                                          fields: (c.fields || []).map((f: FieldChange) => ({ field: f.field, label: f.label, from: f.from, to: f.to, rawFrom: f.rawFrom === undefined ? null : f.rawFrom })) })),
               canUndo: document.undoStack.length > 0, canRedo: document.redoStack.length > 0,
               undoLabel: (document.undoStack.at(-1) || {}).label || '', warnings: document.warnings },
@@ -1627,12 +1675,13 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       mics: { design: designView(), live: micsLive, by: Object.fromEntries(Object.keys(micsLive).map((k) => [k, micsBy[k] || 'hand'])), input: state.micsInput || null, muted: !!state.micsMuted, meters: state.micMeters || {}, counts: state.micsCounts || null, recording: micsTake ? { started: micsTake.started, dir: path.basename(micsTake.dir) } : null, replay: state.micsReplay || null, takes: (micsTakes = micsTakes || listTakes(document.showDir)).slice(0, 12).map((t) => ({ dir: t.dir, name: t.name, tracks: t.tracks })), voices: Object.entries(micsModel.VOICES).map(([id, v]) => ({ id, name: v.name, help: v.help || '' })) },
       mode: state.mode,
       imported: state.imported || null,
+      outside: state.outside || null,
       added: state.added || null,
       // double-GO protection: how long GO is still locked for (the button shows it)
       goLock: goGuard.lockLeft(),
       proposal: document.proposal ? { id: document.proposal.id, summary: document.proposal.summary, author: document.proposal.author, changes: proposalChanges(document.proposal), counts: document.proposal.counts,
                                       files: (document.proposal.files || []).map((f) => ({ path: f.path, lines: f.lines, replaces: !!f.replaces, text: f.text })) } : null,
-      assistant: assistant ? assistant.status({ document, engine, rig: rig.service, imported: state.imported || null }) as AssistantView : { available: false } as AssistantView,
+      assistant: assistant ? assistant.status({ document, engine, rig: rig.service, imported: state.imported && 'issues' in state.imported ? state.imported : null }) as AssistantView : { available: false } as AssistantView,
       // a place the assistant is pointing at (show_in_app): the main window rings it once and says whether it could
       point: state.point || null,
       rig: rig.snapshot(),
@@ -1708,7 +1757,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
 
   // ── commands ──────────────────────────────────────────────────────────
   // What Show mode locks. Riding the mixer and saving are part of running a show, so they are not here.
-  const EDITS = new Set<string>(['fade-from-target', 'relink', 'edit', 'undo', 'redo', 'import', 'accept', 'restore-version', 'restore-backup', 'settings-import', 'revert', 'unset', 'tempo-find', 'loops-find', 'clip-paste', 'clip-props', 'retarget', 'template', 'tempo-edit', 'media-clean', 'mark-here', 'prop-files', 'agent-guide']);
+  const EDITS = new Set<string>(['fade-from-target', 'reload-disk', 'relink', 'edit', 'undo', 'redo', 'import', 'accept', 'restore-version', 'restore-backup', 'settings-import', 'revert', 'unset', 'tempo-find', 'loops-find', 'clip-paste', 'clip-props', 'retarget', 'template', 'tempo-edit', 'media-clean', 'mark-here', 'prop-files', 'agent-guide']);
   const cmdListeners = new Set<CmdListener>();   // told each command once it is done (a module reporting "pause all", "panic")
   function cmd<C extends HostCommand>(c: C): ResultOf<C> {
     const before: Playhead = { playhead: engine.playhead };
@@ -1750,10 +1799,10 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     switch (c.op) {
       // transport
       case 'go': {
-        if (!goGuard.go(c.from)) { const g = goGuard.ignored().at(-1)!; showLog.add('ignored', `GO from ${fromText(c.from)} ${g.after} ms after the last: not done`); return { ignored: 'double GO' }; }
+        if (!goGuard.go(c.from)) { const g = goGuard.ignored().at(-1)!; showLog.add('ignored', `GO from ${fromText(c.from, c.sender)} ${g.after} ms after the last: not done`); return { ignored: 'double GO' }; }
         // (`list`: that list's GO, on its own playhead, whichever list is on screen)
         if (c.list != null && !engine.list(c.list)) return { error: t('no list called {name}', { name: c.list }) };
-        goFrom = fromText(c.from);
+        goFrom = fromText(c.from, c.sender);
         try { engine.go(c.list != null ? c.list : undefined); } finally { goFrom = ''; }
         break;
       }
@@ -1761,7 +1810,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       case 'panic': { const hard = c.hard || performance.now() / 1000 - engine.lastPanic < 1.5; engine.panic(); if (c.hard) engine.panic(); if (hard) { playlog.endAll(); audioCmd({ op: 'stopAll' }); } lighting.panic(hard, engine.panicFade); break; }
       // with a cue named: that cue alone is put back as the show has it (stopped, unloaded, armed as written, re-aimed)
       case 'reset': if (c.id != null || c.number != null) { engine.resetCue(idOf(c)!); engine.changed(); break; }
-        engine.reset(); playlog.endAll(); audioCmd({ op: 'stopAll' }); stage.clear(); mixLevels.clear(); micsLive = micsModel.liveAfterReset(micsLive); lightFails.clear(); lighting.reset(); sendMixer(); break;
+        engine.reset(); playlog.endAll(); audioCmd({ op: 'stopAll' }); stage.clear(); mixLevels.clear(); micsLive = micsModel.liveAfterReset(micsLive); lightFails.clear(); netFails.clear(); lighting.reset(); sendMixer(); break;
       case 'pause': engine.pause(idOf(c)); break;
       case 'resume': engine.resume(idOf(c)); break;
       case 'toggle': { const id = idOf(c); if (id) (engine.isPaused(id) ? engine.resume(id) : engine.pause(id)); break; }
@@ -1821,13 +1870,14 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       }
       case 'tempo-of': return { tempo: tempos.get(c.file || '') || null, known: tempos.has(c.file || '') };
       // (V: with an audition pair, the cue's sound goes to that pair and nothing of it is seen or sent; without one, it plays as a GO would)
-      case 'fire': { const id = idOf(c); if (!id || !engine.byId.has(id)) return { error: t('no such cue') }; if (routing.settingsOf(document.doc.settings.audio).audition) { audition.mark(engine.byId.get(id)!); engine.audition(id); } else engine.fire(id); engine.changed(); break; }
+      // (a disarmed cue is auditioned in its pair; without one, V would be a GO to the house, so it is not, and says why)
+      case 'fire': { const id = idOf(c); if (!id || !engine.byId.has(id)) return { error: t('no such cue') }; if (routing.settingsOf(document.doc.settings.audio).audition) { audition.mark(engine.byId.get(id)!); engine.audition(id); } else if (engine.disarmed.has(id)) { const q = engine.byId.get(id)!; notice(t('{cue} is disarmed: V plays it only to an audition pair (Settings ▸ Audio). Arm it (D) to fire it.', { cue: `${q.number ? q.number + ' ' : ''}${q.name || ''}`.trim() || t('This cue') })); return {}; } else engine.fire(id); engine.changed(); break; }
       // start, as a trigger or a remote does: the cue and the sequence that continues from it; the playhead stays
       // (a start that says where it came from, a hotkey, a cart, a remote: the same cue started the same way again within
       // the double-GO time is a bounce, ignored and said so. One that does not say is the app's own, and goes.)
       case 'start': {
         const id = idOf(c); if (!id || !engine.byId.has(id)) return { error: t('no such cue') };
-        if (c.from) { if (!startBy(id, fromText(c.from), `start ${c.from}`)) return { ignored: 'double GO' }; } else engine.start(id);
+        if (c.from) { if (!startBy(id, fromText(c.from, c.sender), `start ${c.from}`)) return { ignored: 'double GO' }; } else engine.start(id);
         break;
       }
       // (a sound that was not expected to loop is streaming: it is decoded now, and goes round once that lands)
@@ -1843,7 +1893,14 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         return { error: t('nothing playing is looping or has a loop region ahead') };
       }
       case 'lights': engine.setSkipLights(!c.on); saveConfig({ skipLights: !c.on }); break;
-      case 'mode': { const was = state.mode; state.mode = c.mode === 'show' ? 'show' : 'edit'; if (was !== state.mode) showLog.add('show', state.mode === 'show' ? 'Show mode' : 'Edit mode'); if (state.mode === 'show' && micsDesign) designCmd({ op: 'mics-design', close: true }); break; }
+      case 'mode': {
+        const was = state.mode; state.mode = c.mode === 'show' ? 'show' : 'edit';
+        if (was !== state.mode) showLog.add('show', state.mode === 'show' ? 'Show mode' : 'Edit mode');
+        if (state.mode === 'show' && micsDesign) designCmd({ op: 'mics-design', close: true });
+        // going into Show mode with something on the Rig not ready: said, once, in words (it does not stop it)
+        if (was !== 'show' && state.mode === 'show') { const line = rigCheck.showModeLine((rig.snapshot() as { items?: CheckItem[] }).items || []); if (line) notice(line, 9000); }
+        break;
+      }
 
       // editing
       case 'edit': {
@@ -1855,9 +1912,6 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
           show.walk(document.doc, (q) => { if (q.type === 'network' && !q.patch) fix.push({ op: 'cue.set', id: q.id, props: { patch: onlyPatch } }); });
           if (fix.length) { document.edit(fix, { label: 'keep cues on their patch' }); notice(tn(fix.length, '{n} Network cue stays on {patch}.', '{n} Network cues stay on {patch}.', { patch: document.doc.settings.network.patches[0].name }), 6000); }
         }
-        // the web remote's key is written down when the remote is first switched on, so the file says what the address is
-        const wr = (document.doc.modules || {})['web-remote'];
-        if (wr && wr.enabled && !String(wr.key || '').trim()) document.edit([{ op: 'show.set', path: 'modules.web-remote.key', value: remoteKey() }], { label: 'web remote key' });
         return r;
       }
       // the cue clipboard (core/show/clipboard.ts): this computer's, so it is still there when another show is opened
@@ -1956,7 +2010,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       // the network: a patch's Test button, the monitor, a message sent by hand, and "learn" for a trigger
       case 'net-test': return { sent: hub.test(c.patch, c.text || '') };
       case 'net-send': return { sent: hub.send(c.patch || null, String(c.text || ''), { label: 'by hand' }) };
-      case 'net-monitor': return { entries: hub.monitor(Number(c.since) || 0) };
+      case 'net-monitor': return { entries: hub.monitor(Number(c.since) || 0, !!c.beats) };
       case 'net-clear': hub.clearMonitor(); break;
       case 'osc-learn': {
         learning = true; configureNetwork();
@@ -2000,12 +2054,15 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         // a save that cannot be written (a full disk, a drive that has gone) says so where it will be seen, and for long
         // enough to be read: the changes are still pending, and still journalled if the journal can be written
         let v: ReturnType<ShowDocument['save']>;
-        try { v = document.save({ note: c.note || '' }); }
-        catch (err) { const why = whyNotWritten(err); notice(t('The show was not saved: {why}. Its changes are still here; File ▸ Save As puts it somewhere else.', { why }), 20000); throw new Error(t('The show was not saved: {why}.', { why })); }
+        try { v = document.save({ note: c.note || '', over: !!c.over }); }
+        catch (err) {
+          if ((err as Error).name === 'DiskChanged') return saveOverOutside(c);
+          const why = whyNotWritten(err); notice(t('The show was not saved: {why}. Its changes are still here; File ▸ Save As puts it somewhere else.', { why }), 20000); throw new Error(t('The show was not saved: {why}.', { why })); }
         if (!away) keepMine(document.showDir, document.doc.id);      // (last saved here: this computer's. A show from elsewhere is not made so by a save)
         showLog.add('show', `saved${c.note ? `: ${c.note}` : ''}`);
         return v ? { version: v } : { version: { ...(document.listVersions().at(-1) || {}), same: true } };
       }
+      case 'reload-disk': return reloadFromDisk();
       case 'revert': if (!document.revert()) return { error: t('nothing to revert') }; break;
       // one pending change put back to its saved value (a setting by path; a cue's field is an ordinary cue.set)
       case 'unset': {
@@ -2022,7 +2079,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       case 'accept': if (state.mode === 'show') return { error: t('Show mode: nothing is accepted') }; return Array.isArray(c.keys) ? document.acceptPart(c.id, c.keys) : document.accept(c.id);
       case 'reject': if (Array.isArray(c.keys)) return document.rejectPart(c.id, c.keys); document.reject(c.id); break;
       case 'ask': if (!assistant) return { error: t('the assistant is not available') }; agentSessions.delete('app');      // (a draft the last turn edited and never proposed does not carry into this one)
-        return assistant.ask(c.text, { document, engine, rig: rig.service, ui: pointer, canApply: () => state.mode !== 'show' });
+        return assistant.ask(c.text, { document, engine, rig: rig.service, ui: pointer, canApply: () => state.mode !== 'show', helper: !!c.helper });
       // pointing at a place in the window (core/ui/places.ts): the assistant's, or a test's; `pointed` is the window's answer
       case 'point': { const r = require('../../core/ui/places').resolve(c.target, { doc: document.doc, cue: c.cue || null }); if (!r.ok) return { error: r.why }; if (r.place.sel === null) return { ok: false, words: r.place.words }; return pointer.point({ ...r.place, say: String(c.say || '').slice(0, 80), cue: c.cue || null }); }
       case 'pointed': pointer.answered(c); break;
@@ -2112,7 +2169,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         return { ok: true, text: p.text, playhead: engine.playhead };
       }
       // Check the show: everything that would go wrong in it, without playing anything (core/show/check.ts)
-      case 'check': { const snap = snapshot(false); const lines = showCheck.checkShow(document.doc, { problems: snap.problems, rig: snap.rig.items, triggers: triggerRows }); return { lines, summary: showCheck.summary(lines) }; }
+      case 'check': { const snap = snapshot(false); const lines = showCheck.checkShow(document.doc, { problems: snap.problems, rig: snap.rig.items, triggers: triggerRows }); let flagged = 0; show.walk(document.doc, (x) => { if (x.flagged) flagged++; }); return { lines, summary: showCheck.summary(lines, flagged), imported: !!document.doc.imported }; }
       // the Log view: the lines after `since`, and where the sitting's file is
       case 'log-tail': return { lines: showLog.since(Number(c.since) || 0, 1000), file: showLog.file ? `${showLog.file}.log` : null, dir: showLog.dir };
       // the playback log: what played, when and for how long
@@ -2128,7 +2185,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       case 'prop-files': {
         const device = rigDevices.find(document.doc, c.device);
         if (!device) return { error: t('no device with the id {id}', { id: c.device }) };
-        const files = require('../../core/kit/kit').files(device, c.options || {});
+        const files = require('../../core/kit/kit').files(device, c.options || {}, rigDevices.list(document.doc));
         const p = document.proposeDocument(document.doc, { summary: `Firmware for ${device.name}`, author: 'you', files });
         return { proposal: p.id, files: p.files.map((f) => f.path) };
       }
@@ -2138,6 +2195,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         return { proposal: p.id, files: p.files.map((f) => f.path) };
       }
       case 'import-seen': state.imported = null; break;
+      // the report of the QLab import this show was made from, again (File ▸ Import Report…, and Check)
+      case 'import-report': if (!document.doc.imported) return { error: t('This show was not imported from QLab.') }; state.imported = document.doc.imported; break;
       case 'added-seen': state.added = null; break;
       case 'state': sentRev.clear(); break;       // a page that has just loaded: everything, once
       default: return { error: `unknown command ${c.op}` };
@@ -2161,7 +2220,9 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     const waits = sounds.map(measure);
     audioCmd({ op: 'probe', files: sounds.map((p) => ({ file: p, url: pathToFileURL(p).href })) });
     return Promise.all(waits).then((secs) => {
-      const busOf = Object.fromEntries(sounds.map((p, i) => [p, secs[i] >= MUSIC_SECS ? 'music' : null]));
+      // (a short one goes on Effects, not on the bus a new show's template names, or the rule would put both on Music)
+      const short = document.doc.settings.audio.buses.some((b) => b.id === 'effects') ? 'effects' : null;
+      const busOf = Object.fromEntries(sounds.map((p, i) => [p, secs[i] >= MUSIC_SECS ? 'music' : short]));
       try {
         const r = addSounds(paths, { ...opts, busOf });
         const n = Object.values(busOf).filter(Boolean).length;
@@ -2195,7 +2256,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         const items = sounds.map((p, i): NonNullable<HostRun['added']>['items'][number] | null => {
           const id = r.refs[`imp${paths.filter((x) => AUDIO_EXT.test(x) || MIDI_EXT.test(x) || mediaKind(x)).indexOf(p)}`];
           const c = id && show.index(document.doc).byId.get(id), g = guesses[i];
-          return c ? { id, name: path.basename(p), kind: g ? g.kind : null, why: g ? g.why : t('it could not be listened to in time'), bus: c.bus || 'effects', loop: !!c.loop, template: !!tplBus } : null;
+          return c ? { id, name: path.basename(p), kind: g ? g.kind : null, why: g ? g.why : t('it could not be listened to in time'), bus: c.bus || 'effects', loop: !!c.loop, template: !!tplBus && !(g && busOf[p]) } : null;
         }).filter((x) => x !== null);
         const names: Record<string, string> = Object.fromEntries(audio.buses.map((b) => [b.id, b.name]));
         if (items.length === 1) {
@@ -2221,9 +2282,10 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       const file = adopt(p, copy);
       const ref = `imp${n++}`;
       // (`list` and `cell`: sounds dropped on a cart's button; the first takes that button, the rest the free ones after it)
-      // (the show's template for the cue's type first; a bus it names is kept over the guess from the sound's length)
+      // (the show's template for the cue's type first; a bus guessed from the sound, which a person switched on in
+      // Settings, is kept over the template's: a new show's template names its Music bus for every sound)
       const tpl = templates.templateFor(document.doc, kind);
-      ops.push({ op: 'cue.add', ref, cue: { type: kind, ...tpl, file, ...(kind === 'audio' && (bus || (!tpl.bus && busOf[p])) ? { bus: bus || busOf[p], ...(!bus && more[p] ? more[p] : {}) } : {}), ...(cell && n === 1 ? { cell } : {}) }, ...(anchor ? { after: anchor } : parent ? { parent } : { list: list || (document.doc.lists.find((l) => l.name === engine.listName) || document.doc.lists[0]).id }) });
+      ops.push({ op: 'cue.add', ref, cue: { type: kind, ...tpl, file, ...(kind === 'audio' && (bus || busOf[p]) ? { bus: bus || busOf[p], ...(!bus && more[p] ? more[p] : {}) } : {}), ...(cell && n === 1 ? { cell } : {}) }, ...(anchor ? { after: anchor } : parent ? { parent } : { list: list || (document.doc.lists.find((l) => l.name === engine.listName) || document.doc.lists[0]).id }) });
       anchor = `@${ref}`;
     }
     if (!ops.length) return { error: t('no sound or MIDI files there') };
@@ -2291,9 +2353,16 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   /** `rescue`: a show file that cannot be read is replaced by what its folder has (ShowDocument.open), when the person has said so. */
   function open(showDir: string, keep = false, { elsewhere = false, rescue = false } = {}) {
     const doc = ShowDocument.open(showDir, { rescue });
+    if (doc.remoteKey) {
+      const keys = { ...((getConfig() || {}).remoteKeys || {}) };
+      if (keys[doc.doc.id] !== doc.remoteKey) { keys[doc.doc.id] = doc.remoteKey; saveConfig({ remoteKeys: keys }); }
+      log('[show] the web remote\'s key was in the show file: it is kept on this computer now, and the next save leaves it out of the show');
+    }
     away = !isMine(doc, showDir, elsewhere);
     doc.localOnly = away;
     if (doc.made) keepMine(showDir, doc.doc.id);
+    // a show made here just now (Start from a Folder) has itself as it started for a first version
+    if (doc.made && !doc.listVersions().length) versionStore.save(showDir, doc.doc, { note: t('as started') });      // i18n: a version's note: the show as it was made, before any change
     holdOut();
     bind(doc, keep);
     if (away) { log(`[show] ${showDir} came from another computer: its network features are off until they are turned on`); showLog.add('show', 'This show came from another computer: its network features are off until you turn them on.'); }
@@ -2348,6 +2417,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     madeHere();
     untitled(doc);
     state.imported = report;
+    startedAs = { doc: JSON.parse(show.stringify(doc)), note: t('as imported') };      // i18n: a version's note: the show as it came from QLab, before any change
     endAtFileEnd = new Set(report.endAtFileEnd || []);
     log(`[show] imported ${report.source}: ${report.counts.cues} cues, ${report.issues.length} notes`);
     schedulePush();
@@ -2357,15 +2427,23 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   /** Save an untitled show (or a copy of this one) to a new folder and carry on there. */
   function saveAs(showDir: string) {
     fs.mkdirSync(path.join(showDir, 'media'), { recursive: true });
-    const was = document.showDir;
+    const was = document.showDir, start = startedAs;
     if (was && fs.existsSync(path.join(was, 'media'))) fs.cpSync(path.join(was, 'media'), path.join(showDir, 'media'), { recursive: true });
     // every file a cue names comes along (core/show/collect.ts): those inside the old folder in the same place, those
     // from anywhere else into media/ with the cue re-aimed; a file that is not there is said by name
-    const got = collect(document.doc, { from: was, to: showDir, skip: (f) => away && trust.isRemote(f) });
+    const skip = (f: string) => away && trust.isRemote(f);
+    const got = collect(document.doc, { from: was, to: showDir, skip });
     const moved = got.ops.length ? applyOps(document.doc, got.ops).doc : document.doc;
+    // the title follows the folder's name unless the person gave it one: a show with no folder yet, or one whose title is
+    // still its old folder's name (Start from a Folder, or a Save As before), is called what it was saved as
+    const folderName = (dir: string) => path.basename(dir).replace(/\.ecshow$/i, '');
+    const title = !was || document.doc.title === folderName(was) ? folderName(showDir) : document.doc.title;
     // the show file last, and whole or not at all: a folder that a full disk stopped half-way is not yet a show
-    atomicWrite(ShowDocument.filePath(showDir), show.stringify({ ...moved, title: document.showDir ? document.doc.title : path.basename(showDir).replace(/\.ecshow$/i, '') }), { durable: true });
-    const before = { undo: document.undoStack, redo: document.redoStack };
+    atomicWrite(ShowDocument.filePath(showDir), show.stringify({ ...moved, title }), { durable: true });
+    // (Undo carries on through what was done, its steps aimed at the files where they are now: going back does not
+    // point a sound back outside the show folder)
+    const aim = (steps: typeof document.undoStack) => (Object.keys(got.names).length ? steps.map((x) => ({ ...x, doc: show.stringify(reaim(JSON.parse(x.doc), got.names)) })) : steps);
+    const before = { undo: aim(document.undoStack), redo: aim(document.redoStack) };
     // (saved here, a show of this computer's is this computer's in its new folder too; one from elsewhere stays held back)
     if (!away) keepMine(showDir, document.doc.id);
     const doc = open(showDir, true, { elsewhere: away });
@@ -2373,7 +2451,17 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     const said = collectedText(got);
     if (said) notice(said, got.missing.length ? 15000 : 9000);
     for (const f of got.missing) showLog.add('warning', `save as: ${f} could not be found and did not come along`);
-    if (!doc.listVersions().length) doc.save({ note: t('first version') });      // a show saved to a folder has a version to go back to from then on
+    // a show saved to a folder has a version to go back to from then on; an imported one has the show as it came in
+    // first, its sounds in the folder too, so going back to it is one Restore
+    if (!doc.listVersions().length) {
+      if (start) {
+        const first = reaim(JSON.parse(show.stringify({ ...start.doc, id: doc.doc.id, title })), got.names);
+        const more = collect(first, { from: showDir, to: showDir, skip });
+        versionStore.save(showDir, more.ops.length ? applyOps(first, more.ops).doc : first, { note: start.note });
+        versionStore.save(showDir, doc.doc, { note: t('first version') });       // (the file was just written whole: this is it)
+        doc.emit('change', { doc: doc.doc, reason: 'save' });
+      } else doc.save({ note: t('first version') });
+    }
     return doc;
   }
 
@@ -2538,7 +2626,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       }
       case 'POST /api/save': {
         if (!document.showDir) return bad(409, 'the show has no folder yet: a person saves it the first time (File ▸ Save)');
-        const r = cmd({ op: 'save', note: String(body.note || `saved by ${client}`) } as HostCommand) as { error?: string };
+        const r = cmd({ op: 'save', note: String(body.note || `saved by ${client}`), asking: false } as HostCommand) as { error?: string };
         return r && r.error ? bad(409, r.error) : ok(r || { ok: true });
       }
       case 'POST /api/control': { const r = control(body as { op?: string }, client) as { error?: string }; return r && r.error ? bad(409, r.error) : ok(r); }
@@ -2560,13 +2648,16 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     return () => clearInterval(t);
   }
 
-  // show.json changed outside the app: only what changed outside comes in, as a proposal (core/show/outside.ts)
-  let watcher: fs.FSWatcher | null = null, seenOnDisk: ShowDoc | null = null, watchedDir: string | null = null, outsideDue: NodeJS.Timeout | null = null;
+  // show.json changed outside the app (core/show/outside.ts). Always watched, whatever is let in: while agents are let
+  // in, only what changed outside comes in, as a proposal; while they are not, nothing is read in, and a line says the
+  // file changed (with Turn on, or Reload from disk, both the person's own choice). Either way the change is not lost to
+  // the next save: save() refuses to write over a change nobody has answered (core/show/document.ts `DiskChanged`).
+  let watcher: fs.FSWatcher | null = null, watchedDir: string | null = null, outsideDue: NodeJS.Timeout | null = null, lastOutside = '';
   function watchOutside() {
-    const dir = agentsAllowed() ? document.showDir : null;
-    if (dir === watchedDir && watcher) return;
+    const dir = document.showDir;
+    if (dir === watchedDir && watcher) { lastOutside = ''; if (outsideDue) clearTimeout(outsideDue); outsideDue = setTimeout(readOutside, 50); return; }      // (let in or out since: read again)
     if (watcher) { try { watcher.close(); } catch { /* closed */ } watcher = null; }
-    watchedDir = dir; seenOnDisk = document.saved ? JSON.parse(show.stringify(document.saved)) : null;
+    watchedDir = dir; lastOutside = '';
     if (!dir) return;
     try {
       // (the folder, not the file: an editor that saves by writing a new file and renaming it replaces the file watched)
@@ -2574,22 +2665,77 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       watcher.on('error', () => { watcher = null; });
     } catch (err) { log(`[outside] cannot watch ${dir}: ${(err as Error).message}`); }
   }
+  /** The heading of a change read from show.json: which cue, and what changed of it, in plain words ("Cue 30 Storm:
+   *  number 3 → 30, name — → Storm"). Anything else as the show's own describer says it. */
+  function outsideWords(changes: Change[]) {
+    const views = changes.map((c) => c.kind === 'changed' && c.fields.length
+      ? t('Cue {cue}: {what}', { cue: c.label, what: c.fields.map((f) => t('{field} {from} → {to}', { field: inSentence(t(f.label)), from: f.from, to: f.to })).join(', ') })      // i18n: {cue} is the cue's number and name; {what} lists its changes, e.g. "number 3 → 30, name — → Storm"
+      : describeChanges([c]));
+    return views.length > 3 ? t('{list}; and {n} more', { list: views.slice(0, 3).join('; '), n: views.length - 3 }) : views.join('; ');
+  }
   function readOutside() {
     outsideDue = null;
     if (!document.showDir || document.showDir !== watchedDir) return;
-    let disk: ShowDoc;
-    try { disk = show.normalise(JSON.parse(fs.readFileSync(ShowDocument.filePath(document.showDir), 'utf8'))).doc; } catch { return; }      // (half-written, or not JSON: the next write will say)
-    // (the app's own save, read back: what it wrote is what it has)
-    if (document.saved && show.stringify(disk) === show.stringify(document.saved)) { seenOnDisk = disk; return; }
-    const seen = seenOnDisk || document.saved;
-    seenOnDisk = disk;
-    if (!seen) return;
-    const r = outsideChange(seen, disk, document.doc);
-    if (!r) return;
-    const what = describeChanges(r.changes);
-    const p = document.proposeDocument(r.doc, { summary: `show.json changed outside the app: ${what}${r.whole ? ' (the file as a whole: unsaved changes in the window are not in it)' : ''}${r.skipped.length ? ` · ${r.skipped.length} could not be brought across alone` : ''}`, author: 'outside' });
-    log(`[outside] show.json changed: ${what}`);
+    const d = document.diskChange();
+    // (nothing new: the app's own save read back, a change already answered, or a file half-written that the next write will finish)
+    if (!d) { if (state.outside) { state.outside = null; schedulePush(); } lastOutside = ''; return; }
+    const key = show.stringify(d.disk);
+    if (key === lastOutside && (state.outside || (document.proposal && document.proposal.disk))) return;      // (said already)
+    lastOutside = key;
+    const r = d.outside;
+    if (!r) { document.answerDisk(d.disk); return; }       // (the window already has every change in it)
+    const what = outsideWords(r.changes);
+    log(`[outside] show.json changed: ${describeChanges(r.changes)}`);
+    if (!agentsAllowed()) {
+      state.outside = { what, at: Date.now() };
+      notice(t('show.json was changed outside the app. It is not read in: see the line above the list.'), 6000);
+      return;
+    }
+    state.outside = null;
+    const summary = r.whole ? t('show.json changed outside the app: {what} (the file as a whole: unsaved changes in the window are not in it)', { what })
+      : r.skipped.length ? t('show.json changed outside the app: {what} ({n} more could not be brought across alone)', { what, n: r.skipped.length })
+      : t('show.json changed outside the app: {what}', { what });
+    const p = document.proposeDocument(r.doc, { summary, author: 'outside', disk: d.disk });
     landOutside(p.id, 'show.json, changed outside the app');
+  }
+  /**
+   * Save, with show.json holding a change made outside that nobody has answered: never written over in silence. The
+   * person is asked: bring it in and save (when the file's change and the window's can both be kept), keep mine and
+   * save (what the file held is kept as a version first), or cancel. An agent's save (`asking: false`) is refused.
+   */
+  function saveOverOutside(c: Extract<HostCommand, { op: 'save' | 'save-version' }>): HostResult | Promise<HostResult> | null {
+    const d = document.diskChange();
+    if (!d) return run({ ...c, over: true });      // (answered meanwhile)
+    const r = d.outside, both = !!(r && !r.whole && !r.skipped.length);
+    if (c.asking === false || !ask) return { error: t('Not saved: show.json was changed outside the app, and that change has not been accepted or turned down yet.'), outside: true };
+    const BRING = t('Bring It In and Save'), MINE = t('Keep Mine and Save'), CANCEL = t('Cancel');
+    const buttons = [...(both ? [BRING] : []), MINE, CANCEL];
+    const said = [r ? outsideWords(r.changes) : '',
+      both ? t('Bring It In and Save keeps both: the change in the file, and your changes in the window.') : t('The change in the file and your changes touch the same thing: both cannot be kept as they are.'),
+      t('Keep Mine and Save writes the show over the file. What the file held is kept in Versions.')].filter(Boolean);
+    const k = ask({ type: 'warning', message: t('show.json was changed outside the app since it was last saved.'), detail: said.join('\n\n'), buttons, defaultId: 0, cancelId: buttons.length - 1 });
+    if (buttons[k] === BRING) { reloadFromDisk(); return run({ ...c, over: false }); }
+    if (buttons[k] === MINE) {
+      if (document.proposal && document.proposal.disk) document.reject(document.proposal.id);
+      state.outside = null;
+      return run({ ...c, over: true });
+    }
+    notice(t('Not saved: show.json was changed outside the app. Review that change, or save again to choose.'), 8000);
+    return { canceled: true };
+  }
+  /** Reload from disk (the person's own choice): what changed in show.json comes into the show, the window's unsaved
+   *  changes kept where they can be (outside.ts); one undoable edit, and the file is answered. */
+  function reloadFromDisk() {
+    const d = document.diskChange();
+    state.outside = null;
+    if (!d) return { ok: true, same: true };
+    if (document.proposal && document.proposal.disk) document.reject(document.proposal.id);
+    const r = d.outside;
+    if (r) document.replace(r.doc, { label: t('reload show.json from disk'), reason: 'proposal' });
+    document.answerDisk(d.disk);
+    lastOutside = '';
+    schedulePush();
+    return { ok: true, whole: !!(r && r.whole) };
   }
 
   /** Why a file could not be written, in words a person can act on (the system's own sentence when it is none of these). */

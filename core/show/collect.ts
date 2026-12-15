@@ -17,7 +17,9 @@ import type { ShowDoc } from './types';
 import type { Op } from './ops';
 import { tn } from '../i18n/i18n';
 
-export interface Collected { ops: Op[]; copied: number; bytes: number; missing: string[] }
+/** `names`: each file name a cue had that is now another (as the cue named it → as it names it now), for re-aiming
+ *  other copies of the show the same way (its undo steps, the show as it was imported). */
+export interface Collected { ops: Op[]; copied: number; bytes: number; missing: string[]; names: Record<string, string> }
 
 const inside = (rel: string) => !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
 const slashes = (p: string) => p.split(path.sep).join('/');
@@ -44,7 +46,7 @@ function sameBytes(a: string, b: string) {
  * `skip(file)`: files not to be touched at all (another computer's share, for a show not turned on yet).
  */
 function collect(doc: ShowDoc, { from, to, skip = () => false }: { from: string | null; to: string; skip?: (file: string) => boolean }): Collected {
-  const out: Collected = { ops: [], copied: 0, bytes: 0, missing: [] };
+  const out: Collected = { ops: [], copied: 0, bytes: 0, missing: [], names: {} };
   const media = path.join(to, 'media');
   const placed = new Map<string, string | null>();      // a source file → what its cues are to name (null: as they do now)
   const copy = (src: string, dest: string) => {
@@ -85,9 +87,15 @@ function collect(doc: ShowDoc, { from, to, skip = () => false }: { from: string 
       }
     }
     const name = placed.get(src);
-    if (name && name !== file) out.ops.push({ op: 'cue.set', id: c.id, props: { file: name } });
+    if (name && name !== file) { out.ops.push({ op: 'cue.set', id: c.id, props: { file: name } }); out.names[file] = name; }
   });
   return out;
+}
+
+/** `doc` (a copy: it is changed) with every file named as `names` says (Collected `names`). */
+function reaim<T extends ShowDoc>(doc: T, names: Record<string, string>): T {
+  show.walk(doc, (c) => { if (typeof c.file === 'string' && Object.prototype.hasOwnProperty.call(names, c.file)) c.file = names[c.file]; });
+  return doc;
 }
 
 /** What Save As says it did, or '' when there is nothing to say. */
@@ -99,4 +107,4 @@ function collectedText(r: Collected) {
   return [got, lost].filter(Boolean).join(' ');
 }
 
-export { collect, collectedText, sameBytes };
+export { collect, collectedText, sameBytes, reaim };

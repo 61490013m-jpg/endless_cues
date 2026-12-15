@@ -10,6 +10,8 @@ import * as path from 'path';
 import * as kit from '../core/kit/kit';
 import * as showFiles from '../core/show/files';
 import * as models from '../core/net/devices';
+import { scan } from '../core/rig/scan';
+import { createFakeProp } from '../core/rig/fake-prop';
 
 const lantern = { id: 'lantern_a', name: 'Lantern A', model: 'ec-prop-light' };
 const text = (files: { path: string; text: string }[], name: string) => files.find((f) => f.path.endsWith(name))!.text;
@@ -79,4 +81,30 @@ test('the kit’s models describe what the sketches speak, and the protocol text
   for (const id of ['ec-prop-light', 'ec-prop-switch']) for (const c of models.DEVICES[id].commands) assert.ok(p.includes(c.template.split(' ')[0]), `${id} ${c.id}`);
   assert.match(p, /\/ec\/here <name:s> <kind:s light\|switch>/);
   assert.match(p, /port 53100/);
+});
+
+test('a prop is named after its device, not the model it came from, and its name is its own in the show', () => {
+  const b = { id: 'prop_light', name: 'Lantern B', model: 'ec-prop-light' };
+  const made = kit.files(b, {}, [b]);
+  assert.equal(made[0].path, 'props/lantern_b/lantern_b.ino');
+  assert.ok(made.find((f) => f.path === 'props/lantern_b/config.h')!.text.includes('#define PROP_NAME   "lantern_b"'));
+  // a third lantern from the same model, given the same name, does not land in the same folder
+  const c = { id: 'prop_light_2', name: 'Lantern B', model: 'ec-prop-light' };
+  assert.equal(kit.propName(c, [b, c]), 'lantern_b_2');
+  assert.equal(kit.propName(b, [b, c]), 'lantern_b', 'the first keeps its name');
+  assert.equal(kit.propName({ id: 'x1', name: '★ ★' }, []), 'x1', 'a name that makes nothing: the id');
+  assert.equal(kit.propName({ id: 'x2', name: '2nd Lamp — Café' }, []), 'prop_2nd_lamp_cafe');
+  // the steps say how to find the board's port, on each system, and what to do when there is none
+  const steps = made.find((f) => f.path.endsWith('README.md'))!.text;
+  for (const s of ['Tools ▸ Port', 'Unplug it', '/dev/cu.usbserial', 'COM3', '/dev/ttyUSB0', 'dialout', 'CP210x', 'CH340', 'another USB cable']) assert.ok(steps.includes(s), s);
+});
+
+test('Look for props knows a prop by the name its firmware was written with', async () => {
+  const prop = createFakeProp({ name: 'lantern_b', host: '127.0.0.1', port: 0 });
+  const { port } = await prop.start();
+  try {
+    const found = await scan({ devices: [{ id: 'prop_light', name: 'Lantern B', host: '', port: 53100 }], targets: [{ host: '127.0.0.1', port }], wait: 400 });
+    assert.equal(found.length, 1);
+    assert.equal(found[0].known, 'prop_light');
+  } finally { await prop.stop(); }
 });

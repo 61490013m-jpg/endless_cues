@@ -6,6 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as show from '../core/show/show';
 import { plan, parsePath, along } from '../core/net/network-cue';
+import * as raw from '../core/net/raw';
+import * as osc from '../core/net/osc';
 import { rig, build } from './helpers';
 import type { CueSpec } from '../core/show/ops';
 
@@ -80,4 +82,27 @@ test('text and hex messages are sent once, as written, and the show says what is
   assert.match(why({ message: '/pos #x# #y#', path: '0,0 oops' })[0], /“oops” is not one/);
   assert.deepEqual(why({ message: '/pos #x# #y#', path: '0,0 1,1' }), []);
   assert.deepEqual(why({ message: '/keepalive', duration: 5 }), [], 'a duration with nothing to fade is a resend, not a mistake');
+});
+
+test('Fade from and Fade to with no #v# in the message: the value goes on the end, as a float on the wire', () => {
+  const p = plan({ message: '/composition/layers/1/video/opacity', fadeFrom: 0, fadeTo: 1, duration: 5 });
+  assert.deepEqual([p.at(0), p.at(0.5), p.at(1)], ['/composition/layers/1/video/opacity 0.0', '/composition/layers/1/video/opacity 0.5', '/composition/layers/1/video/opacity 1.0']);
+  assert.equal(plan({ message: '/fader 3 ', fadeTo: 10, whole: true }).at(1), '/fader 3 10', 'after the arguments already there, as an integer when asked');
+  assert.equal(plan({ message: '/f #v# x', fadeTo: 1 }).at(1), '/f 1.0 x', '#v# still puts it anywhere else');
+  assert.equal(plan({ message: '/keepalive', duration: 2 }).at(1), '/keepalive', 'no fade asked for: nothing added (a resend)');
+  assert.equal(plan({ message: '/pos #x# #y#', path: '0,0 1,1', fadeTo: 1 }).at(1), '/pos 1.0 1.0', 'a path has no value to add');
+  // the bytes: the address, then one float
+  const bytes = raw.packetFor(p.at(0.25), 'osc').packet;
+  const msg = osc.decode(bytes)!;
+  assert.equal(msg.address, '/composition/layers/1/video/opacity');
+  assert.equal(msg.types, 'f');
+  assert.equal(msg.args[0], 0.25);
+  assert.deepEqual([...bytes.subarray(bytes.length - 8)], [0x2c, 0x66, 0, 0, 0x3e, 0x80, 0, 0], '",f" and 0.25 as a big-endian float');
+  // through the engine
+  const { r, doc } = one({ message: '/level', fadeFrom: 0, fadeTo: 10, duration: 1, fps: 2, whole: true });
+  r.engine.go(); r.advance(2);
+  assert.deepEqual(r.sent, ['/level 0', '/level 5', '/level 10']);
+  assert.deepEqual(show.problems(doc), [], 'and Check has nothing to say about it');
+  // text and hex: said, not changed
+  assert.match(show.problems(one({ message: 'PLAY', format: 'text', fadeTo: 1 }).doc).map((x) => x.why).join(), /Fade from and Fade to do nothing/);
 });

@@ -78,7 +78,7 @@
  *   log:    (line: string) => void           one line per thing the engine did
  */
 import { EventEmitter } from 'events';
-import { gridOf } from '../audio/tempo';
+import { gridOf, lentTempo } from '../audio/tempo';
 import { geometryOf, movesOf } from '../video/stage';
 import * as networkCue from '../net/network-cue';
 import * as midiText from '../net/midi';
@@ -448,7 +448,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
       }
     };
     for (const l of this.lists) walk(l.cues, null, l);
-    for (const c of this.byId.values()) if (c.type === 'audio' && c.tempo) this.gridFromTempo(c);
+    for (const c of this.byId.values()) if (c.type === 'audio') this.gridFromTempo(c);
     for (const [id, c] of this.byId) {
       if (this.armTouched.has(id)) continue;
       if (c.armed === false) this.disarmed.add(id); else this.disarmed.delete(id);
@@ -487,15 +487,25 @@ class CueEngine extends EventEmitter<EngineEvents> {
   /** A cue that carries a tempo and no beat list of its own gets its beats and bar lines from the tempo,
    *  as far as its sound runs (half an hour, until its length is known). */
   gridFromTempo(c: EngineCue) {
-    if (!c.tempo || (c.ownGrid === undefined ? (c.ownGrid = Array.isArray(c.beats) && c.beats.length > 0) : c.ownGrid)) return;
+    const tempo = this.tempoOfCue(c);
+    if (!tempo || (c.ownGrid === undefined ? (c.ownGrid = Array.isArray(c.beats) && c.beats.length > 0) : c.ownGrid)) return;
     const length = Number(c.cutAt) > 0 ? Number(c.cutAt) : this.durations.get(c.file) || 1800;
-    const g = gridOf(c.tempo, length);
+    const g = gridOf(tempo, length);
     c.beats = g.beats; c.downbeats = g.downbeats;
+  }
+
+  /** A cue's tempo: its own, or, with none, the one a cue started beside it lends it (a track's click in its
+   *  group: core/audio/tempo.ts `lentTempo`). */
+  tempoOfCue(c: EngineCue) {
+    if (c.tempo) return c.tempo;
+    const parent = this.parentOf.get(c.id);
+    const lent = parent ? lentTempo(c, this.byId.get(parent)) : null;
+    return lent ? lent.tempo : null;
   }
 
   setDuration(file: string, secs: number) {
     this.durations.set(file, secs);
-    for (const c of this.byId.values()) if (c.file === file && c.tempo) this.gridFromTempo(c);
+    for (const c of this.byId.values()) if (c.file === file && c.type === 'audio') this.gridFromTempo(c);
     for (const [id, r] of this.running) if (r.file === file && !r.tail && !this.fades.has(`tail:${id}`)) this.scheduleTail(id);
     for (const [id, r] of this.running) if (r.file === file && !r.region && !r.loopTo) this.armCounted(id);     // a play count needs the length
     // a sound with a Start, looping, whose length was not known when it started: it goes round from its Start from now on
@@ -568,10 +578,19 @@ class CueEngine extends EventEmitter<EngineEvents> {
     const l = this.list(name);
     if (!l) return null;
     const top = this.steps(l.name);
-    const i = top.findIndex((c) => c.id === this.heads.get(l.name));
+    let i = top.findIndex((c) => c.id === this.heads.get(l.name));
     if (i < 0) return null;
-    const cue = top[i];
     const head = (id: string | null) => this.heads.set(l.name, id);
+    // a disarmed cue standing by, with nothing continuing from it: this GO goes past it (and past any more like it)
+    // and fires the next armed cue, so no press is spent on a cue that is out tonight
+    const past = this.goesPast(top, i);
+    if (past.length) {
+      for (const c of past) this.log(`skipped (disarmed): ${c.number || c.id} ${c.name}`);
+      if (this.loaded && past.some((c) => c.id === this.loaded!.id)) this.loaded = null;
+      i += past.length;
+      if (i >= top.length) { head(null); this.changed(); return null; }
+    }
+    const cue = top[i];
     if (this.held && !byCue) this.setHold(false);         // a GO is the operator moving on
     if (!byCue) this.lastGo = { id: cue.id, at: this.clock.now() };
     if (this.lists[0] && l.name === this.lists[0].name && this.showStartedAt == null) this.showStartedAt = this.clock.now();
@@ -599,6 +618,22 @@ class CueEngine extends EventEmitter<EngineEvents> {
     if (did !== 'second') this.continueAfter(cue.id);     // (a second trigger of a running cue does not run its sequence again)
     this.changed();
     return cue.id;
+  }
+
+  /** The cues a GO from `top[i]` goes straight past: disarmed ones that nothing continues from (a disarmed cue that
+   *  continues still fires, as nothing, so what it continues to comes when it would have). Empty: GO fires `top[i]`. */
+  goesPast(top: EngineCue[], i: number): EngineCue[] {
+    const out: EngineCue[] = [];
+    for (let j = i; j < top.length && this.disarmed.has(top[j].id) && !top[j].autoContinue && !top[j].autoFollow; j++) out.push(top[j]);
+    return out;
+  }
+
+  /** Where the GO of the list on screen lands while a disarmed cue stands by: the cue it fires (null: none, the end of
+   *  the list), and how many disarmed cues it goes past first. null when it fires the cue standing by. */
+  goSkips() {
+    const top = this.steps(), i = top.findIndex((c) => c.id === this.playhead);
+    const past = i < 0 ? [] : this.goesPast(top, i);
+    return past.length ? { to: top[i + past.length] ? top[i + past.length].id : null, n: past.length } : null;
   }
 
   /** QLab's continue modes, after `id` (a top-level cue) has fired. Auto-continue: the
@@ -1648,7 +1683,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
     for (const id of [...this.playlists.keys()]) if (!mine(id) && others(id)) this.endPlaylist(id);
   }
 
-  /** V: the cue is heard, in the audition pair, and nothing else happens. Its sound plays (and what fades, stops or
+  /** V: the cue is heard, in the audition pair, and nothing else happens (a disarmed cue too). Its sound plays (and what fades, stops or
    *  lets go of that sound); a picture, a lighting cue, a message to a desk or a prop, MIDI, timecode, a bus's level,
    *  a Start, Load or GoTo, and anything aimed outside it, are held back: an audition is never seen or sent. */
   audition(id: string) {
@@ -1660,7 +1695,9 @@ class CueEngine extends EventEmitter<EngineEvents> {
     walk(cue, 0);
     this.auditioning = { ids, until: this.clock.now() + longest + 2 };
     this.log(`AUDITION ${cue.number || id} ${cue.name}`);
-    this.fire(id);
+    // a disarmed cue is heard too: it is out of the show, and an audition is heard only in its own pair
+    const off = this.disarmed.delete(id);
+    try { this.fire(id); } finally { if (off) this.disarmed.add(id); }
     this.changed();
   }
   endAudition() { this.auditioning = null; }
@@ -2350,6 +2387,22 @@ class CueEngine extends EventEmitter<EngineEvents> {
     this.audio.stop(id);
   }
 
+  /** A Fade cue's level move, its cue stopped part-way (the operator's ■ on it or on its group, a Stop cue): the sound
+   *  is already on its way, and is heard so, so the move is not taken back. It lands where it was going in the time it
+   *  had left, as the sound's own move (`level:<sound>`), and the Fade cue is over. Left to die with its cue instead, the
+   *  engine would hold the sound at its old level "fading to" the new one for ever, while it is heard at the new one. */
+  landFade(fid: string) {
+    const f = this.fades.get(fid);
+    if (!f) return;
+    this.clock.clearTimeout(f.timer);
+    this.fades.delete(fid);
+    const r = f.level && !f.overtaken ? this.running.get(f.target) : null;
+    if (!r || !r.fade) return;
+    const left = Math.max(0, f.startedAt + f.total - (f.pausedAt ?? this.clock.now()));
+    this.log(`  ↳ ${fid} stopped part-way: ${f.target} goes on to ${Math.round(r.fade.to)} dB over ${Math.round(left * 10) / 10} s`);
+    this.fadeAudio(f.target, r.fade.to, left, !!f.stops, `level:${f.target}`);
+  }
+
   cancelWait(id: string) {
     const w = this.waits.get(id);
     if (w) { this.clock.clearTimeout(w.timer); this.waits.delete(id); }
@@ -2369,6 +2422,8 @@ class CueEngine extends EventEmitter<EngineEvents> {
     this.cancelWait(id);
     // (stopped: the cue it would have started when its post-wait ran out does not start)
     this.dropPostWaits(id);
+    // (a Fade cue stopped while its level move is under way: the move lands, landFade; any other cue's own fade ends here)
+    if (cue.type === 'fade') { for (const k of [...this.fades.keys()]) if (k === id || k.startsWith(`${id}:`)) this.landFade(k); }
     for (const k of [id, `hold:${id}`]) if (this.fades.has(k)) { this.clock.clearTimeout(this.fades.get(k)!.timer); this.fades.delete(k); }
     // (`soft`: a Stop cue or the operator's stop; a sound on a bus that fades its stops goes out over that time: sound-kinds.ts)
     if (cue.type === 'audio' || cue.type === 'mic' || cue.type === 'picture') { if (!(soft && this.softStop(id))) this.stopAudio(id); }
@@ -2700,6 +2755,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
       problems: this.problems(),
       durations: Object.fromEntries(this.durations),
       lastGo: this.lastGo,
+      goSkips: this.goSkips(),
       headLength: this.playhead ? this.lengthOf(this.playhead) : 0,      // for Load to Time's slider
       now: this.clock.now(),
     };

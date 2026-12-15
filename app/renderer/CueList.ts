@@ -41,7 +41,7 @@ interface Drop { id: string; where: 'before' | 'after' | 'into' | 'target' | 'fi
 const CONTINUE: Record<string, [string, () => string]> = { 'auto-continue': ['↓', () => t('Auto-continue: the next fires as this starts')], 'auto-follow': ['⤓', () => t('Auto-follow: the next fires as this ends')] };
 const TIME_LABEL: Record<TimeField, string> = { preWait: 'pre-wait', postWait: 'post-wait', duration: 'duration' };
 /** The cue types whose duration is a field of their own (a sound's is its file's). */
-export const HAS_DURATION = ['fade', 'wait', 'mix', 'network', 'device', 'midi', 'timecode'];
+export const HAS_DURATION = ['fade', 'wait', 'mix', 'network', 'device', 'midi', 'timecode', 'light', 'mics'];
 export const NEXT_CONTINUE: Record<string, 'none' | 'auto-continue' | 'auto-follow'> = { none: 'auto-continue', 'auto-continue': 'auto-follow', 'auto-follow': 'none' };
 
 // ── a proposal in the list: each change where it happens ──
@@ -136,6 +136,23 @@ export function ProposalBar({ s, say, onReview }: { s: State; say: (text: string
   </div>`;
 }
 
+/** show.json changed outside the app while coding agents are not let in: nothing was read in, and this says so. The
+ *  next save asks before writing over it. Turn on lets agents (and the file) in from now on; Reload brings it in once. */
+export function OutsideBar({ s, say }: { s: State; say: (text: string, bad?: boolean) => void }) {
+  const o = s.outside;
+  if (!o) return null;
+  const locked = s.mode === 'show';
+  const reload = async () => { const r = await cmd({ op: 'reload-disk' }); if (r && !r.error) say(keys(t('Read in from show.json — ⌘Z undoes it'))); };
+  const letIn = async () => { await ec.app({ op: 'assistant-config', config: { agents: true } }); say(t('Changes to show.json are read in now (Settings ▸ Assistant)')); };
+  return html`<div class="pbar" data-outside-bar>
+    <span class="k">${t('Changed on disk')}</span>
+    <span class="s" title=${o.what}>${o.what}</span>
+    <span class="dim" title=${t('Settings ▸ Assistant ▸ Let coding agents work on the show is off, so a change made to show.json is not read in. The next save asks before writing over it.')}>${t('not read in')}</span>
+    <button class="btn small ghost" data-outside-on onClick=${letIn} title=${t('Let coding agents work on the show (Settings ▸ Assistant): a change to show.json is then offered for review, as this one will be')}>${t('Turn on')}</button>
+    <button class="btn small" data-outside-reload disabled=${locked} title=${locked ? t('Show mode: editing is locked') : t('Bring the change in the file into the show; your unsaved changes stay')} onClick=${reload}>${t('Reload from disk')}</button>
+  </div>`;
+}
+
 function Inline({ value, onDone, mono }: { value: string; onDone: (v: string | null) => void; mono?: boolean }) {
   const ref = useRef<HTMLInputElement>(null), over = useRef(false);        // Enter or Esc ends it once; the blur that follows is ignored
   const end = (v: string | null) => { if (over.current) return; over.current = true; onDone(v); };
@@ -163,6 +180,10 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
   const long = rows.length > LONG;
   // where each row starts, below the table's head (a prefix sum of the heights)
   const pchanges = (s.proposal ? s.proposal.changes : []) as PChange[];
+  // a show started from a folder of sounds: the empty list offers to make them into cues, as the assistant's first
+  // screen does (the built-in helper's proposal, for any choice of assistant; it waits above the list to be accepted)
+  const firstAsks = (s.assistant && s.assistant.first && (s.assistant.first as { asks?: { text: string; sounds?: number }[] }).asks) || [];
+  const sounds = firstAsks.find((k) => Number(k.sounds) > 0) || null;
   const around = useMemo(() => proposalAround(pchanges, rows, list ? list.id : null, collapsed), [s.proposal, rows, list, collapsed]);
   const tops = useMemo(() => {
     const t = new Float64Array(rows.length + 1);
@@ -303,12 +324,12 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
       const end = c.cutAt! > 0 ? Math.min(c.cutAt!, d) : d;
       return clock(Math.max(0, end - (c.from || 0)));
     }
-    if (c.type === 'fade' || c.type === 'wait' || c.type === 'mix') {
+    if (c.type === 'fade' || c.type === 'wait' || c.type === 'mix' || c.type === 'light') {
       // left alone, it runs for the default the inspector shows in grey
       const f = ((info.types[c.type] || {}).fields || []).find((x) => x.key === 'duration');
       return clock(Number(c.duration ?? (f && f.default)) || 0);
     }
-    if ((c.type === 'network' || c.type === 'device' || c.type === 'midi' || c.type === 'timecode') && Number(c.duration) > 0) return clock(Number(c.duration));
+    if ((c.type === 'network' || c.type === 'device' || c.type === 'midi' || c.type === 'timecode' || c.type === 'mics') && Number(c.duration) > 0) return clock(Number(c.duration));
     if (c.type === 'midifile' && e.durations[c.file!]) return clock(e.durations[c.file!] / (Number(c.rate) > 0 ? Number(c.rate) : 1));
     return '';
   };
@@ -452,7 +473,7 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
               onDragOver=${(ev: DragEvent) => over(ev, row)}>
             <td class="c-status" title=${marks.has(id) && marks.get(id)!.down ? t('Linked: {what}', { what: linkSays(marks.get(id)!.down!) }) : lockPlayhead ? '' : t('Stand by on this cue')} onClick=${lockPlayhead || zoom.overview ? null : (ev: MouseEvent) => { ev.stopPropagation(); let up: { cue: Cue; parent?: Cue | null } = row; while (up.parent) up = { cue: up.parent, parent: (byId.get(up.parent.id) || {}).parent }; cmd({ op: 'playhead', id: up.cue.id }); }}>
               ${chainLine(marks.get(id))}
-              ${(() => { const col = c.color2 && c.color2 !== 'none' && played.has(id) ? c.color2 : c.color; return Tidy.colorCss(col) ? html`<span class=${cx('swatch', col !== c.color && 'played')} style=${`background:${Tidy.colorCss(col)}`}></span>` : null; })()}
+              ${(() => { const col = c.color2 && c.color2 !== 'none' && played.has(id) ? c.color2 : c.color; return Tidy.colorCss(col) ? html`<span class=${cx('swatch', col !== c.color && 'played')} style=${`--cc:${Tidy.colorCss(col)}`}></span>` : null; })()}
               <span class="st">
                 ${p ? html`<span class=${p.level === 'error' ? 'x' : 'flag'} title=${p.why}>${p.level === 'error' ? '✕' : '▲'}</span>`
                   : paused ? html`<span class="pause">❙❙</span>` : live ? html`<span class="play">▶</span>` : e.playhead === id ? html`<span class="ph">➤</span>` : null}
@@ -475,7 +496,7 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
               ${c.onBeat && c.onBeat !== 'now' ? html`<span class="tag">${c.onBeat === 'bar' ? t('on the bar') : c.onBeat === 'beat' ? t('on the beat') : t('on the {beat}', { beat: c.onBeat })}</span>` : null}
               ${live ? html`<${RowLive} id=${id} c=${c} s=${s} a=${a} sounding=${!!(a && a.kind === 'audio')} show=${!editMode} />` : null}
             </td>
-            <td class="c-target">${target ? `${target.cue.number ? target.cue.number + ' · ' : ''}${s.labels[c.target!]}` : c.target && s.doc.lists.some((l) => l.id === c.target) ? t('the list {name}', { name: s.doc.lists.find((l) => l.id === c.target)!.name }) : c.type === 'audio' || c.type === 'video' ? html`<span title=${`${c.file || ''}${c.bus ? `  ·  ${t('bus: {bus}', { bus: c.bus })}` : ''}`}>${c.name && c.file ? String(c.file).split(/[\\/]/).pop() : c.bus || ''}</span>` : c.type === 'network' ? c.message : ''}</td>
+            <td class="c-target">${target ? `${target.cue.number ? target.cue.number + ' · ' : ''}${s.labels[c.target!]}` : c.target && s.doc.lists.some((l) => l.id === c.target) ? t('the list {name}', { name: s.doc.lists.find((l) => l.id === c.target)!.name }) : c.type === 'audio' || c.type === 'video' ? html`<span title=${`${c.file || ''}${c.bus ? `  ·  ${t('bus: {bus}', { bus: c.bus })}` : ''}`}>${c.name && c.file ? String(c.file).split(/[\\/]/).pop() : c.bus || ''}</span>` : c.type === 'network' ? c.message : (s.does && s.does[id]) || ''}</td>
             <td class="c-time c-pre r num" onDblClick=${() => editMode && setEditing({ id, field: 'preWait' })}>${timeCell(c, 'preWait', c.preWait ? clock(c.preWait) : '')}</td>
             <td class="c-time c-dur r num" onDblClick=${() => editMode && HAS_DURATION.includes(c.type) && setEditing({ id, field: 'duration' })}>${timeCell(c, 'duration', a && a.kind === 'audio' && live ? html`<span style="color:var(--go)">−${clock(Math.max(0, (a.end || a.total) - a.elapsed))}</span>` : duration(c))}</td>
             <td class="c-time c-post r num" onDblClick=${() => editMode && setEditing({ id, field: 'postWait' })}>${timeCell(c, 'postWait', c.postWait ? clock(c.postWait) : '')}</td>
@@ -487,6 +508,7 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
         ${padBottom > 0 ? html`<tr key="pad-bottom" class="pad" aria-hidden="true" style=${`height:${padBottom}px`}><td colspan=${span}></td></tr>` : null}
       </tbody>
     </table>
-    ${rows.length === 0 && html`<div class="empty"><div><b>${t('No cues yet')}</b>${editMode ? t('Drop sound files here.') : t('Switch to Edit to add some.')}</div></div>`}
+    ${rows.length === 0 && html`<div class="empty"><div><b>${t('No cues yet')}</b>${editMode ? t('Drop sound files here.') : t('Switch to Edit to add some.')}
+      ${editMode && sounds && !s.proposal ? html`<button class="btn" data-make-cues disabled=${!!(s.assistant && s.assistant.busy)} onClick=${() => cmd({ op: 'ask', text: sounds.text, helper: true })}>${tn(sounds.sounds!, 'Make a cue from this sound', 'Make cues from these {n} sounds')}</button>` : null}</div></div>`}
   </div>`;
 }

@@ -123,13 +123,16 @@ test('moves and settings are answered one at a time; a list change only with the
   assert.equal(d.doc.title, 'Storm');
 });
 
-test('a part of a stale proposal cannot land, nor be turned down', () => {
+test('a part of a proposal made before the show changed: brought onto the show as it is, or refused where they meet', () => {
   const d = doc();
   d.propose([{ op: 'cue.set', id: '#1', props: { name: 'x' } }, { op: 'cue.set', id: '#2', props: { name: 'y' } }]);
   const k = keyOf(d.proposal!.changes[0]);
   d.edit([{ op: 'cue.set', id: '#3', props: { notes: 'changed under it' } }]);
-  assert.throws(() => d.acceptPart(null, [k]), /changed since/);
-  assert.throws(() => d.rejectPart(null, [k]), /changed since/);
+  d.acceptPart(null, [k]);
+  assert.equal(cue(d.doc, '1').name, 'x');
+  assert.equal(cue(d.doc, '3').notes, 'changed under it');
+  d.edit([{ op: 'cue.set', id: '#2', props: { name: 'z' } }]);
+  assert.throws(() => d.rejectPart(null, [keyOf(d.proposal!.changes[0])]), /has changed since this was proposed/);
 });
 
 test('an added cue says where it lands and reads as a row', () => {

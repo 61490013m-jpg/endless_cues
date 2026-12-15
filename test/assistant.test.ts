@@ -229,3 +229,25 @@ test('the dry run tells what a GO does, second by second', () => {
   assert.match(text, /Still sounding afterwards: nothing/);
   assert.match(describe(simulate(s.doc, { from: '9' })), /no cue numbered 9/);
 });
+
+test('a provider with no key or sign-in says what is missing and where, in plain words, and is not an app failure', async () => {
+  const { sdkProvider } = require('../core/assistant/assistant') as typeof import('../core/assistant/assistant');
+  const { isIssue } = require('../core/report/issues') as typeof import('../core/report/issues');
+  // the SDK's own sentence when no key is anywhere never reaches the panel
+  const sdk = 'Could not resolve authentication method. Expected one of apiKey, authToken, credentials, config, or profile to be set.';
+  assert.equal(sdkProvider('anthropic').explain!(new Error(sdk)), 'Anthropic needs a key. Paste it in Settings ▸ Assistant (Anthropic API key), or set ANTHROPIC_API_KEY.');
+  // a turn that fails that way: said in the panel, logged as not answered (no "Something went wrong" offered)
+  const lines: string[] = [];
+  const a = createAssistant({ log: (l) => lines.push(`[assistant] ${l}`), provider: { name: 'anthropic', async create() { throw new Error(sdk); }, explain: sdkProvider('anthropic').explain } });
+  const r = await a.ask('hello', { document: doc() });
+  assert.match(String(r.error), /^Anthropic needs a key/);
+  assert.ok(lines.some((l) => l.startsWith('[assistant] not answered: Anthropic needs a key')));
+  assert.ok(!lines.some(isIssue), lines.join('\n'));
+  // something not understood is still a failure to report
+  const b = createAssistant({ log: (l) => lines.push(`[assistant] ${l}`), provider: { name: 'x', async create() { throw new Error('boom'); } } });
+  await b.ask('hello', { document: doc() });
+  assert.ok(lines.some((l) => /failed: .*boom/.test(l) && isIssue(l)));
+  // the account not signed in: the ask says so, with where
+  const c = createAssistant({ config: { provider: 'cloud' } });
+  assert.equal((await c.ask('hello', { document: doc() })).error, 'Sign in first: Settings ▸ Assistant.');
+});

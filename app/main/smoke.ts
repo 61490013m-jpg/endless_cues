@@ -223,6 +223,10 @@ async function run({ host, win, log, makeDemo }: { app?: App; host: Host; win: B
       await shot('8-imported-from-qlab');
       host.cmd({ op: 'import-seen' });
       check('…and the list is the workspace’s', await until(() => page('!document.querySelector(".welcome.imported") && document.querySelectorAll(".list tbody tr").length >= 18'), 3000));
+      // the show keeps the report: File ▸ Import Report… (and Check) shows it again, with what came across
+      host.cmd({ op: 'import-report' });
+      check('the import report can be read again, with what came across', await until(() => page('!!document.querySelector("[data-import-report] [data-import-made]")'), 3000));
+      host.cmd({ op: 'import-seen' });
     }
     // the cue list's own tools on a playing sound: a loop of any length, its level for this playing only
     host.openUntitled(); host.open(dir);
@@ -806,7 +810,7 @@ async function run({ host, win, log, makeDemo }: { app?: App; host: Host; win: B
       win.webContents.send('ec-menu', 'versions');
       const set = path.join(out, 'rig.ecsettings');
       await page(`window.ec.app({ op: 'settings-export', path: ${JSON.stringify(set)} })`);
-      check('the settings export as a file with no keys in it', await until(() => fs.existsSync(set), 3000) && JSON.parse(fs.readFileSync(set, 'utf8')).modules['web-remote'].key === '');
+      check('the settings export as a file with no keys in it', await until(() => fs.existsSync(set), 3000) && !('key' in JSON.parse(fs.readFileSync(set, 'utf8')).modules['web-remote']));
       const tpl = path.join(out, 'Rig.ectemplate');
       await page(`window.ec.app({ op: 'template-save', path: ${JSON.stringify(tpl)} })`);
       await until(() => fs.existsSync(tpl), 3000);

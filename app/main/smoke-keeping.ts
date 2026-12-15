@@ -56,6 +56,32 @@ async function run({ host, check, until, page }: Pick<Smoke, 'host' | 'check' | 
     JSON.parse(fs.readFileSync(path.join(dir, 'show.json'), 'utf8')).lists[0].cues.length === 3 && !fs.readdirSync(dir).some((n) => n.endsWith('.tmp')) && !fs.existsSync(journal), fs.readdirSync(dir));
   check('…and it is kept: nothing would be lost by closing it', !host.isUnkept());
 
+  // ── an imported show: the show as it came in is the first version, and Undo after Save As keeps its sounds in the folder ──
+  {
+    const show = require('../../core/show/show') as typeof import('../../core/show/show');
+    const { applyOps } = require('../../core/show/ops') as typeof import('../../core/show/ops');
+    const was = { dir: host.document.showDir };
+    const imported = applyOps(show.newShow('Orchard'), [{ op: 'cue.add', cue: { type: 'audio', number: '1', name: 'Walk-in', file: sound } }]).doc;
+    host.openImported(imported, { source: 'QLab', title: 'Orchard', qlabVersion: '5', counts: { cues: 1, lists: 1, patches: 0 }, issues: [], summary: [] } as unknown as Parameters<typeof host.openImported>[1]);
+    host.cmd({ op: 'edit', ops: [{ op: 'cue.set', id: '#1', props: { name: 'Walk-in, a note' } }], label: 'a note' });
+    const orchard = path.join(tmp, 'Orchard.ecshow');
+    host.saveAs(orchard);
+    await until(() => snap().show.dir === orchard, 4000);
+    const vs = host.document.listVersions();
+    const first = vs[0] ? (require('../../core/show/versions') as typeof import('../../core/show/versions')).read(orchard, vs[0].id).doc : null;
+    check('an imported show, saved: its first version is the show as it was imported, its sounds in the show folder', vs.length === 2 && vs[0].note === 'as imported' && !!first && first.lists[0].cues[0].name === 'Walk-in' && first.lists[0].cues[0].file === 'media/tone.wav', vs.map((v) => v.note));
+    host.cmd({ op: 'undo' });
+    check('…and undone back past the save, its sound is still the one in the show folder', host.document.doc.lists[0].cues[0].name === 'Walk-in' && host.document.doc.lists[0].cues[0].file === 'media/tone.wav', host.document.doc.lists[0].cues[0]);
+    host.cmd({ op: 'revert' });
+    // a title that is still its folder's name follows the show to its new name; one the person gave it stays
+    host.saveAs(path.join(tmp, 'Dance Evening.ecshow'));
+    check('Save As a new name: a title that was its old folder’s name becomes the new one', await until(() => snap().show.title === 'Dance Evening', 3000), snap().show.title);
+    host.cmd({ op: 'edit', ops: [{ op: 'show.set', path: 'title', value: 'The Glass Orchard' }], label: 'title' }); host.cmd({ op: 'save' });
+    host.saveAs(path.join(tmp, 'Copy.ecshow'));
+    check('…and a title the person gave it stays', await until(() => snap().show.dir === path.join(tmp, 'Copy.ecshow'), 3000) && snap().show.title === 'The Glass Orchard', snap().show.title);
+    if (was.dir) host.open(was.dir);
+  }
+
   // ── a save that cannot be written ──
   if (process.platform !== 'win32' && process.getuid && process.getuid() !== 0) {
     host.cmd({ op: 'edit', ops: [{ op: 'cue.set', id: '#1', props: { name: 'Tone, renamed' } }], label: 'rename' });

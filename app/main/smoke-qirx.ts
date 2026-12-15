@@ -48,6 +48,7 @@ async function run({ host, win, check, until, page, sleep, shot: take }: Pick<Sm
       const line = await until(async () => /internet/.test((await text('[data-whynot]')) || ''), 6000);
       const said = ((await text('[data-whynot]')) || '').trim();
       check('choosing the Endless Cues assistant with no network says why in one line, and the rows stay', line && !said.includes('\n') && said.split(/\s+/).length <= 10 && await has('[data-who] [data-provider="helper"]') && !(await has('.compose textarea')), [said, snap().assistant.cloud]);
+      check('…with the Sign in button beside it', await has('[data-whynot-signin]'));
       await shot('qirx-01b-cloud-offline');
     }
     // (a row that opens Settings on its provider: shut them again)
@@ -95,10 +96,12 @@ async function run({ host, win, check, until, page, sleep, shot: take }: Pick<Sm
     const rows = [...document.querySelectorAll('.list tbody tr')];
     for (const [name, el] of [['GO', document.querySelector('.go-btn')], ['the Playing strip', document.querySelector('.playing')], ['the inspector', document.querySelector('.inspector')], ['the drawer', document.querySelector('.drawer-pane')], ['the last cue row', rows[rows.length - 1]], ['the mixer', document.querySelector('.side .knobs')], ['the transport', document.querySelector('.transport')], ['the footer', document.querySelector('.footer')]]) {
       // (by more than half a pixel: at a display scale such as Windows's 150% two boxes side by side share a fraction of one)
-      if (!el) continue; const b = el.getBoundingClientRect(); const w = Math.min(a.right, b.right) - Math.max(a.left, b.left), h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top); if (b.width && b.height && w > 0.5 && h > 0.5) hits.push(name + ' (' + w.toFixed(2) + ' by ' + h.toFixed(2) + ')'); }
+      // (a drawer in a narrow window lies over the side panel, the resident under it: covered, not in the way)
+      if (!el || (name === 'the drawer' && getComputedStyle(el).position === 'absolute')) continue; const b = el.getBoundingClientRect(); const w = Math.min(a.right, b.right) - Math.max(a.left, b.left), h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top); if (b.width && b.height && w > 0.5 && h > 0.5) hits.push(name + ' (' + w.toFixed(2) + ' by ' + h.toFixed(2) + ')'); }
     const side = document.querySelector('.side').getBoundingClientRect(); if (a.left < side.left || a.right > side.right + 0.5) hits.push('outside the side panel');
     return hits; })()`);
   check('at 1024 by 700, with the drawer open and a change waiting, the eye lies over no control', (await over()).length === 0, await over());
+  check('…and the cue list keeps a usable width beside the drawer, which covers none of it', await page(`(() => { const l = document.querySelector('.centre').getBoundingClientRect(), d = document.querySelector('.drawer-pane').getBoundingClientRect(); return l.width >= 440 && l.right <= d.left + 0.5; })()`));
   await shot('qirx-03-1024-drawer');
   await page(`window.ec.cmd({ op: 'accept', id: ${JSON.stringify((snap().proposal || {}).id || '')} })`);
   await until(() => !snap().proposal && snap().rows.length === 1, 3000);

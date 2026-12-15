@@ -8,11 +8,13 @@
  *   GET  /?k=<key>          the page (remote.html, self-contained)
  *   GET  /events?k=<key>    server-sent events: the show's state, as it changes
  *   POST /cmd?k=<key>       { op: 'go' | 'panic' | 'move' | 'jump' | 'pause' | 'resume' | 'playhead', … }
- *                           and, unless `levels` is off: { op: 'load', secs }  { op: 'bus', name, db }  { op: 'master', db }
+ *                           and, only when `levels` is on: { op: 'load', secs }  { op: 'bus', name, db }  { op: 'master', db }
  *
  * The key is in the address the app shows (Settings ▸ Modules); without it
- * every request is refused. `control: false` makes it a stage manager's
- * view: watching only.
+ * every request is refused. It is this computer's (the host's `remoteKey`),
+ * never written into the show. `control: false` makes it a stage manager's
+ * view: watching only. Turned on, it allows GO and Panic; the faders and Load
+ * to Time are a second switch (`levels`), off until asked for.
  *
  * A level set from a remote is a hand on the fader, exactly as in the window: heard as it moves, and on
  * release it becomes the bus's level in the show (an unsaved change the operator can undo), so the window
@@ -27,7 +29,7 @@ import * as crypto from 'crypto';
 import type { HostCommand, ModuleContext, ModuleField } from '../host';
 import { t, tn, language } from '../../../core/i18n/i18n';
 
-interface Config { port?: number | string; control?: boolean; levels?: boolean; key?: string }
+interface Config { port?: number | string; control?: boolean; levels?: boolean }
 /** What a remote posts, as JSON: nothing in it is trusted until it is checked. */
 type Posted = { op?: unknown; secs?: unknown; db?: unknown; name?: unknown; commit?: unknown } | null;
 
@@ -89,7 +91,6 @@ export const fields: ModuleField[] = [
     { key: 'port', label: 'Port', kind: 'number' },
     { key: 'control', label: 'Allow GO and Panic from the remote', kind: 'bool', help: 'Off: a view for the stage manager.' },
     { key: 'levels', label: 'Levels and Load to Time too', kind: 'bool', help: 'With GO allowed: the remote also has a fader for each bus and the master, and Load to Time for the cue standing by. A fader moved there is the same fader as in the window.' },
-    { key: 'key', label: 'Key', kind: 'text', help: 'Part of the address. Leave empty and one is made.' },
   ];
 export function create({ log, changed, host }: ModuleContext) {
     let server: http.Server | null = null, cfg: Config | null = null, error = '', key = '';
@@ -100,7 +101,7 @@ export function create({ log, changed, host }: ModuleContext) {
     function view() {
       const s = host.snapshot();
       const e = s.engine, mixer = s.mixer || {};
-      const mix = cfg!.control !== false && cfg!.levels !== false;
+      const mix = cfg!.control !== false && cfg!.levels === true;
       return {
         title: s.show.title, list: e.listName, playhead: e.playhead, control: cfg!.control !== false,
         // (no meters here: a level that changes ten times a second would be sent to every phone ten times a second)
@@ -120,9 +121,9 @@ export function create({ log, changed, host }: ModuleContext) {
     return {
       start(config: Config) {
         cfg = { ...config }; error = '';
-        // no key set: the host's for this show (the same every time it opens here, and not guessable from the show's
+        // the host's for this show (this computer's: the same every time it opens here, and not guessable from the show's
         // id, which OSC control tells anyone who asks); with no host to make one, a new one each start
-        key = String(cfg.key || '').trim() || (host.remoteKey ? host.remoteKey() : crypto.randomBytes(8).toString('hex'));
+        key = host.remoteKey ? host.remoteKey() : crypto.randomBytes(8).toString('hex');
         server = http.createServer((req, res) => {
           const url = new URL(req.url!, 'http://x');
           if (url.searchParams.get('k') !== key) { res.writeHead(403, { 'content-type': 'text/plain' }); res.end(t('This remote needs the address shown in Endless Cues ▸ Settings ▸ Modules.')); return; }
@@ -140,7 +141,7 @@ export function create({ log, changed, host }: ModuleContext) {
             req.on('data', (d) => { body += d; if (body.length > 4096) req.destroy(); });
             req.on('end', () => {
               let c; try { c = JSON.parse(body); } catch { c = null; }
-              const mix = cfg!.levels !== false ? mixCommand(c) : null;
+              const mix = cfg!.levels === true ? mixCommand(c) : null;
               if (!c || !(ALLOWED.has(c.op) || mix) || cfg!.control === false) { res.writeHead(403); res.end('{}'); return; }
               const r = host.cmd(mix ? { ...mix, from: 'web-remote' } : { ...c, guard: c.op === 'go', from: 'web-remote' } as Allowed);
               res.writeHead(200, { 'content-type': 'application/json' });

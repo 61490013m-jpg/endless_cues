@@ -165,7 +165,7 @@ function take(from: ShowDoc, to: ShowDoc, keys: readonly string[]): Taken {
   return { ops, keys: [...wanted], doc: cur, changes: chosen, rest };
 }
 
-const labelOf = (c: Change): string => (c.kind === 'setting' ? c.path : c.label || t('This change'));
+const labelOf = (c: Change): string => c.label || t('This change');
 
 /** A change as the window shows it: its key, whether it can be answered alone, and the keys that come with it. An
  *  added cue also says where it lands in the show as it is now, and reads as a row (`row`). */

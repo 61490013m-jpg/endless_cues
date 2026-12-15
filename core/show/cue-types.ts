@@ -159,6 +159,9 @@ const STAGE_TYPES = ['video', 'text', 'camera'];
  *  (Neither help is drawn in the window: the Sound design tab draws its own. They are the assistant's reference.) */
 const EQ: Field = { key: 'eq', kind: 'eq', label: 'EQ', tab: 'design',
   help: 'Four bands on this one sound: { low, mid, mid2, high } (a low shelf at 250 Hz, bells at 1 kHz and 3 kHz, a high shelf at 4 kHz). A band is a level in dB (−40 takes it out), or { db, hz, q } to move it: "mid": { "db": 4, "hz": 1800, "q": 2 }. Empty: none.' };
+/** The eq switched off on its card: its bands are kept here, and nothing plays them, until it is switched on again. */
+const EQ_OFF: Field = { key: 'eqOff', kind: 'eq', label: 'EQ (switched off)', tab: 'design', hidden: true,
+  help: 'The eq\'s bands while its card is switched off: kept, not heard (as "eq"). Switched on, they go back to "eq".' };
 const CHAIN: Field = { key: 'chain', kind: 'chain', label: 'Sound design', tab: 'design',
   help: `The tools this one sound is played through, one entry per tool in use, always run in this order: ${SOUND_TOOLS.map((t) => `${t.key} { ${t.params.map((p) => p.key).join(', ')} }`).join(', ')}. As in { "highpass": { "hz": 300, "slope": 24 }, "reverb": { "decay": 2.5, "mix": 0.3 }, "tail": true }. A tool with "on": false keeps its settings and is out of the path; "bypass": true takes the whole chain out; "tail": true lets a reverb or a delay ring out after the sound stops. The cue’s eq runs after the filters. Empty: the sound plays as it is.` };
 
@@ -220,7 +223,7 @@ const TYPES: Record<string, TypeDef> = {
       { key: 'fadeAt', kind: 'seconds', label: 'Fade out from', advanced: true, help: 'Starts the fade-out this far in. A loop: after this long.' },
       { key: 'outputs', kind: 'matrix', label: 'Own outputs', advanced: true,
         help: 'Outputs instead of its bus’s pair: [{ "3": 0 }, { "4": 0 }]. Its bus still rides it.' },
-      EQ, CHAIN,
+      EQ, EQ_OFF, CHAIN,
       { key: 'markers', kind: 'markers', label: 'Markers', advanced: true, help: 'Named places on the waveform: [{at, name}].' },
       { key: 'loops', kind: 'regions', label: 'Loop regions', advanced: true, help: 'Sections that loop cleanly ([{start, end, name, count}]). With a count the track goes round one that many times by itself and plays on; with `hold: true` it goes round until it is let go (L, or a Devamp); with neither the operator starts it too (L).' },
       { key: 'tempo', kind: 'tempo', label: 'Tempo', advanced: true, hidden: true, help: '{ bpm, first, bar, sections }: a track’s tempo, the time of a downbeat, and the beats in a bar; `sections` ([{ from, bpm, first, bar }]) where it changes tempo or time signature. Found by the app when asked (the sound’s Time & Loops tab) or set by hand.' },
@@ -240,7 +243,7 @@ const TYPES: Record<string, TypeDef> = {
       { key: 'fadeIn', kind: 'seconds', label: 'Fade in', default: 0 },
       { key: 'outputs', kind: 'matrix', label: 'Own outputs', advanced: true,
         help: 'Outputs instead of its bus’s pair: [{ "5": 0 }]. Its bus still rides it.' },
-      EQ, CHAIN,
+      EQ, EQ_OFF, CHAIN,
     ],
   },
   video: {
@@ -252,7 +255,7 @@ const TYPES: Record<string, TypeDef> = {
       ...GEOMETRY,
       { key: 'gainDb', kind: 'db', label: 'Level', default: 0, help: 'Its own sound’s level.' },
       { key: 'bus', kind: 'bus', label: 'Bus', default: 'effects' },
-      EQ, CHAIN,
+      EQ, EQ_OFF, CHAIN,
       { key: 'from', kind: 'seconds', label: 'Start at', default: 0 },
       { key: 'cutAt', kind: 'seconds', label: 'End at', help: 'Stops here. With Loop: loops Start to End.' },
       { key: 'loop', kind: 'bool', label: 'Loop', default: false },
@@ -352,13 +355,13 @@ const TYPES: Record<string, TypeDef> = {
     label: 'Network', glyph: '⇄',
     summary: 'Sends OSC, text or bytes to a patch.',
     fields: [
-      { key: 'patch', kind: 'patch', label: 'Patch', help: 'From Settings ▸ Integrations ▸ Network.' },
+      { key: 'patch', kind: 'patch', label: 'Patch', help: 'A device from the Rig (or a patch of an older show).' },
       { key: 'format', kind: 'enum', label: 'Message is', options: ['osc', 'text', 'hex'], default: 'osc', advanced: true,
         help: 'text: as typed (\\r, \\n, \\x41). hex: bytes (FE 01 0A). Both sent once.' },
-      { key: 'message', kind: 'text', label: 'Message', required: true, mono: true, help: 'Address, then arguments (\\T true, \\F false). #v# fades; #x# #y# follow Path.' },
-      { key: 'fadeFrom', kind: 'number', label: 'Fade from', help: 'With #v#: where it starts.' },
-      { key: 'fadeTo', kind: 'number', label: 'Fade to', help: 'With #v#: where it lands. No duration: sent once.' },
-      { key: 'duration', kind: 'seconds', label: 'Duration', help: 'With #v#: the fade. Without: repeats this long. 0: once.' },
+      { key: 'message', kind: 'text', label: 'Message', required: true, mono: true, help: 'Address, then arguments (\\T true, \\F false). A faded value goes last, or where #v# is; #x# #y# follow Path.' },
+      { key: 'fadeFrom', kind: 'number', label: 'Fade from', help: 'Where a value starts: sent as the last argument, or where #v# is.' },
+      { key: 'fadeTo', kind: 'number', label: 'Fade to', help: 'Where the value lands. No duration: sent once.' },
+      { key: 'duration', kind: 'seconds', label: 'Duration', help: 'With a value to fade: the fade. Without: repeats this long. 0: once.' },
       { key: 'curve', kind: 'enum', label: 'Fade curve', options: ['linear', 's-curve', 'ease-in', 'ease-out'], default: 'linear', advanced: true },
       { key: 'whole', kind: 'bool', label: 'Whole numbers', default: false, advanced: true, help: 'Sends the fading value as an integer.' },
       { key: 'fps', kind: 'number', label: 'Messages a second', default: 30, advanced: true, help: 'For a fade or a repeat: 1 to 120.' },

@@ -3,6 +3,7 @@
  *
  *   parseText('note 60 100 ch 2')   -> { kind: 'note', number: 60, value: 100, channel: 2 }
  *   parseText('msc go 12 list 1')   -> { kind: 'msc', command: 'go', cue: '12', list: '1' }
+ *   parseText('msc go 12 list 1 path 3') -> … path: '3' (the cue path, after its list)
  *   encode(msg)                     -> [0x91, 60, 100]
  *   decode([0x91, 60, 100])         -> { kind: 'note', number: 60, value: 100, channel: 2 }
  *   toText(msg)                     -> 'note 60 100 ch 2'
@@ -11,7 +12,7 @@
  * The forms: note <n> [velocity] · note off <n> · pc <n> · cc <n> <value> · key pressure <n> <value> ·
  * pressure <value> (the whole channel's) · bend <0–16383> (8192 is the middle) · msc <command> [cue] · raw hex bytes.
  * "ch <1–16>" anywhere sets the channel (1 when left out). Numbers are the ones on the wire, 0–127.
- * MIDI Show Control: "list <n>", "dev <0–127>" (the device ID; 127, every device, when left out), the kind
+ * MIDI Show Control: "list <n>", "path <n>" (after a list), "dev <0–127>" (the device ID; 127, every device, when left out), the kind
  * of device (lighting when left out) and, for a timed go, "time hh:mm:ss:ff". Nothing here touches a MIDI port:
  * the app's audio window does that.
  *
@@ -22,7 +23,7 @@ import { t } from '../i18n/i18n';
 
 interface MidiFields {
   number?: number; value?: number; channel?: number;
-  command?: string; cue?: string; list?: string; time?: string; device?: number; format?: string; bytes?: number[];
+  command?: string; cue?: string; list?: string; path?: string; time?: string; device?: number; format?: string; bytes?: number[];
 }
 /** A MIDI message, as parseText and decode give it (every kind's fields can be asked of any). */
 export type MidiMessage =
@@ -80,6 +81,10 @@ function parseText(text: unknown): MidiMessage {
     let list: string | undefined;
     // i18n: "list" is a word typed in the message
     if (li >= 0) { list = words[li + 1]; if (!/^[\d.]+$/.test(list || '')) throw new Error(t('list needs a number')); words.splice(li, 2); }
+    const pi = words.indexOf('path');
+    let path: string | undefined;
+    // i18n: "path" and "list" are words typed in the message
+    if (pi >= 0) { path = words[pi + 1]; if (!/^[\d.]+$/.test(path || '')) throw new Error(t('path needs a number')); if (list === undefined) throw new Error(t('a path needs a list')); words.splice(pi, 2); }
     const ti = words.indexOf('time');
     let time: string | undefined;
     // i18n: "time" is a word typed in the message
@@ -93,7 +98,7 @@ function parseText(text: unknown): MidiMessage {
     if (cue !== undefined && !/^[\d.]+$/.test(cue)) throw new Error(t('a show-control cue number is digits and points (12, 12.5)'));
     if (words.length) throw new Error(t('not understood: {words}', { words: words.join(' ') }));
     if (time !== undefined && command !== 'timed-go') throw new Error(t('only a timed go has a time'));
-    return { kind, command: command as string, ...(cue !== undefined ? { cue } : {}), ...(list !== undefined ? { list } : {}), ...(time !== undefined ? { time } : {}), ...(device !== undefined ? { device } : {}), ...(format ? { format } : {}) };
+    return { kind, command: command as string, ...(cue !== undefined ? { cue } : {}), ...(list !== undefined ? { list } : {}), ...(path !== undefined ? { path } : {}), ...(time !== undefined ? { time } : {}), ...(device !== undefined ? { device } : {}), ...(format ? { format } : {}) };
   }
   // a pitch bend is one fourteen-bit number; the whole channel's pressure is one seven-bit one
   if (kind === 'bend' || kind === 'cp') {
@@ -122,7 +127,7 @@ function encode(msg: MidiMessage): number[] {
       // (a timed go carries a time before its cue number: hours, minutes, seconds, frames and fractions of a frame)
       const data = msg.command === 'fire' ? [Number(msg.cue) & 0x7f]
         : [...(msg.command === 'timed-go' ? [...String(msg.time || '0:0:0:0').split(':').map(Number), 0] : []),
-           ...(msg.cue !== undefined ? ascii(msg.cue) : []), ...(msg.list !== undefined ? [0, ...ascii(msg.list)] : [])];
+           ...(msg.cue !== undefined ? ascii(msg.cue) : []), ...(msg.list !== undefined ? [0, ...ascii(msg.list)] : []), ...(msg.list !== undefined && msg.path !== undefined ? [0, ...ascii(msg.path)] : [])];
       return [0xf0, 0x7f, msg.device === undefined ? 0x7f : msg.device, 0x02, MSC_FORMATS[msg.format || 'lighting'], MSC_COMMANDS[msg.command], ...data, 0xf7];
     }
     case 'raw': return [...msg.bytes];
@@ -151,7 +156,8 @@ function decode(bytes: Iterable<number> | null | undefined): MidiMessage | null 
       const cue = command === 'fire' ? (data.length ? String(data[0]) : undefined) : text(cut < 0 ? data : data.slice(0, cut)) || undefined;
       const rest = cut < 0 ? [] : data.slice(cut + 1), cut2 = rest.indexOf(0);
       const list = text(cut2 < 0 ? rest : rest.slice(0, cut2)) || undefined;
-      return { kind: 'msc', command, ...(cue !== undefined ? { cue } : {}), ...(list !== undefined ? { list } : {}), ...(time !== undefined ? { time } : {}), device: b[2], format: nameOf(MSC_FORMATS, b[4]) || 'all' };
+      const path = cut2 < 0 ? undefined : text(rest.slice(cut2 + 1).filter((x) => x !== 0)) || undefined;
+      return { kind: 'msc', command, ...(cue !== undefined ? { cue } : {}), ...(list !== undefined ? { list } : {}), ...(path !== undefined ? { path } : {}), ...(time !== undefined ? { time } : {}), device: b[2], format: nameOf(MSC_FORMATS, b[4]) || 'all' };
     }
   }
   return { kind: 'raw', bytes: b };
@@ -171,7 +177,7 @@ function toText(msg: MidiMessage | null | undefined, { brief = false } = {}): st
     case 'kp': return `key pressure ${msg.number}${msg.value !== undefined ? ` ${msg.value}` : ''}${ch}`;
     case 'cp': return `pressure ${msg.value}${ch}`;
     case 'bend': return `bend ${msg.value}${ch}`;
-    case 'msc': return `msc ${msg.command}${msg.cue !== undefined ? ` ${msg.cue}` : ''}${msg.list !== undefined ? ` list ${msg.list}` : ''}${!brief && msg.time !== undefined ? ` time ${msg.time.split(':').map((x) => x.padStart(2, '0')).join(':')}` : ''}${!brief && msg.device !== undefined && msg.device !== 0x7f ? ` dev ${msg.device}` : ''}${!brief && msg.format && msg.format !== 'lighting' ? ` ${msg.format}` : ''}`;
+    case 'msc': return `msc ${msg.command}${msg.cue !== undefined ? ` ${msg.cue}` : ''}${msg.list !== undefined ? ` list ${msg.list}` : ''}${msg.list !== undefined && msg.path !== undefined ? ` path ${msg.path}` : ''}${!brief && msg.time !== undefined ? ` time ${msg.time.split(':').map((x) => x.padStart(2, '0')).join(':')}` : ''}${!brief && msg.device !== undefined && msg.device !== 0x7f ? ` dev ${msg.device}` : ''}${!brief && msg.format && msg.format !== 'lighting' ? ` ${msg.format}` : ''}`;
     default: return hex(msg.bytes || []);
   }
 }

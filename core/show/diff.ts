@@ -13,6 +13,7 @@ import * as rigDevices from '../rig/devices';
 import type { Field } from './cue-types';
 import type { ShowDoc, Cue, CueIndex, Device, DeviceAlive, DeviceCommand, DeviceReport, Destination } from './types';
 import { t, tn, inSentence } from '../i18n/i18n';
+import { fieldValue, settingWords } from './change-words';
 
 /** One field that changed, as it reads (`from`, `to`) and as it was (`rawFrom`, `rawTo`). */
 export interface FieldChange { field: string; label: string; from: string; to: string; rawFrom: unknown; rawTo: unknown }
@@ -24,7 +25,9 @@ export type Change =
   | { kind: 'list-added' | 'list-removed'; label: string }
   | { kind: 'list-renamed'; label: string; from: string }
   | { kind: 'list-cart'; label: string; to: string }
-  | { kind: 'setting'; path: string; from: string; to: string }
+  /** A setting, by its path in show.json (`path`: what puts it back); `label` names it, `text` says it in a sentence
+   *  (core/show/change-words.ts). `from` and `to` are words, never JSON ('' when the value cannot be said shortly). */
+  | { kind: 'setting'; path: string; label: string; text: string; from: string; to: string }
   | { kind: 'device-added' | 'device-removed'; id: string; label: string; text: string }
   | { kind: 'device-changed'; id: string; label: string; fields: FieldChange[] };
 
@@ -45,20 +48,8 @@ function flat(doc: ShowDoc) {
   return out;
 }
 
-function fmt(field: Field | null, v: any): string {
-  if (v === undefined || v === null || v === '') return '—';
-  if (!field) return typeof v === 'object' ? JSON.stringify(v) : String(v);
-  switch (field.kind) {
-    case 'seconds': return formatSeconds(Number(v), 2);
-    case 'db': return Number(v) <= -60 ? '−∞ dB' : `${Number(v) > 0 ? '+' : ''}${String(v).replace('-', '−')} dB`;
-    case 'bool': return v ? t('on') : t('off');      // i18n: a switch's state, as a change shows it (“Loop: off → on”)
-    case 'markers': case 'regions': case 'numbers': return tn(v.length, '1 item', '{n} items');
-    case 'levels': return Object.entries(v).map(([k, d]) => `${k} ${d} dB`).join(', ');
-    case 'matrix': return require('../audio/routing').describe(v) || '—';
-    case 'eq': return Object.entries(v).map(([k, d]) => `${k} ${d} dB`).join(', ');
-    default: return String(v);
-  }
-}
+/** The shows' own sound design presets, to call a cue's chain by its preset's name. */
+const presetsOf = (doc: ShowDoc) => (doc.settings && doc.settings.audio && doc.settings.audio.chains) || undefined;
 
 function diffShows(a: ShowDoc, b: ShowDoc): Change[] {
   const A = flat(a), B = flat(b);
@@ -77,7 +68,7 @@ function diffShows(a: ShowDoc, b: ShowDoc): Change[] {
       if (same(y.cue[f.key], x.cue[f.key])) continue;
       let from = y.cue[f.key], to = x.cue[f.key];
       if (f.kind === 'cue') { from = from ? nameOf(aIds, String(from)) : from; to = to ? nameOf(bIds, String(to)) : to; }
-      fields.push({ field: f.key, label: f.label, from: fmt(f.kind === 'cue' ? null : f, from), to: fmt(f.kind === 'cue' ? null : f, to), rawFrom: y.cue[f.key], rawTo: x.cue[f.key] });
+      fields.push({ field: f.key, label: f.label, from: fieldValue(f.kind === 'cue' ? null : f, from, aIds, presetsOf(a)), to: fieldValue(f.kind === 'cue' ? null : f, to, bIds, presetsOf(b)), rawFrom: y.cue[f.key], rawTo: x.cue[f.key] });
     }
     if (fields.length) changes.push({ kind: 'changed', id, label: x.label, type: x.cue.type, fields });
     if (y.parent !== x.parent || y.list !== x.list) changes.push({ kind: 'moved', id, label: x.label, type: x.cue.type, to: x.parent ? t('into {cue}', { cue: B.get(x.parent)!.label }) : t('to {list}', { list: x.listName }) });      // i18n: where a cue was moved, after “moved”
@@ -106,12 +97,13 @@ function diffShows(a: ShowDoc, b: ShowDoc): Change[] {
 
   for (const l of b.lists) { const o = a.lists.find((x) => x.id === l.id); if (!o) changes.push({ kind: 'list-added', label: l.name }); else { if (o.name !== l.name) changes.push({ kind: 'list-renamed', label: l.name, from: o.name }); if (!same(o.cart, l.cart)) changes.push({ kind: 'list-cart', label: l.name, to: l.cart ? t('a cart of {rows} × {columns}', { rows: l.cart.rows, columns: l.cart.columns }) : t('a plain list') }); } }
   for (const l of a.lists) if (!b.lists.some((x) => x.id === l.id)) changes.push({ kind: 'list-removed', label: l.name });
-  for (const path of ['title', 'notes'] as const) if (!same(a[path], b[path])) changes.push({ kind: 'setting', path, from: fmt(null, a[path]), to: fmt(null, b[path]) });
+  for (const path of ['title', 'notes'] as const) if (!same(a[path], b[path])) changes.push({ kind: 'setting', path, ...settingWords(path, a[path], b[path], a, b) });
   // devices are reported as an operator reads them (added, removed, changed field by field), not as a settings path
   deviceDiff(a, b, changes);
   const noDevices = (s: ShowDoc['settings']) => (s && s.rig ? { ...s, rig: { ...s.rig, devices: undefined } } : s);
-  leafDiff(noDevices(a.settings), noDevices(b.settings), 'settings', changes);
-  leafDiff(a.modules, b.modules, 'modules', changes);
+  const said = (path: string, from: unknown, to: unknown) => changes.push({ kind: 'setting', path, ...settingWords(path, from, to, a, b) });
+  leafDiff(noDevices(a.settings), noDevices(b.settings), 'settings', said);
+  leafDiff(a.modules, b.modules, 'modules', said);
   return changes;
 }
 
@@ -163,13 +155,15 @@ function lcsMoved(a: string[], b: string[]) {
   return b.filter((id) => !keep.has(id));
 }
 
-function leafDiff(a: any, b: any, path: string, out: Change[]) {
+/** Settings that are one thing to a person, however deep they go: a preset, what a new cue of a type starts with. */
+const WHOLE = /^settings\.(audio\.chains|templates)\.[^.]+$/;
+function leafDiff(a: any, b: any, path: string, out: (path: string, from: unknown, to: unknown) => void) {
   if (same(a, b)) return;
   const obj = (v: unknown) => v && typeof v === 'object' && !Array.isArray(v);
-  if (obj(a) && obj(b)) { for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) leafDiff(a[k], b[k], `${path}.${k}`, out); return; }
+  if (obj(a) && obj(b) && !WHOLE.test(path)) { for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) leafDiff(a[k], b[k], `${path}.${k}`, out); return; }
   // a list of the same length (the buses, the patches): item by item, so one fader is one change
   if (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every(obj)) { a.forEach((x: unknown, i: number) => leafDiff(x, b[i], `${path}.${i}`, out)); return; }
-  out.push({ kind: 'setting', path, from: fmt(null, a), to: fmt(null, b) });
+  out(path, a, b);
 }
 
 /** One line for a version's note: "3 level −8 dB · 2 cues added · 12 renamed". */
@@ -185,7 +179,7 @@ function describe(changes: Change[], max = 4) {
       // a numbered cue is called by its number; one without, by its name (not by the name's first word)
       const first = c.label.split(' ')[0];
       parts.push(`${/^[\d.]+[A-Za-z]?$/.test(first) ? first : c.label.length > 28 ? c.label.slice(0, 27).trimEnd() + '…' : c.label}: ${what}`);
-    } else if (c.kind === 'setting') parts.push(`${c.path.replace(/^settings\./, '')} ${c.to}`);
+    } else if (c.kind === 'setting') parts.push(c.text);
     else if (c.kind === 'moved') parts.push(t('{name} moved', { name: c.label }));
     else if (c.kind === 'added') parts.push(t('{name} added', { name: c.label }));
     else if (c.kind === 'removed') parts.push(t('{name} removed', { name: c.label }));

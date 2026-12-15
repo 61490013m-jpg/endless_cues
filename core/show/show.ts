@@ -23,7 +23,7 @@ import * as cart from './cart';
 import * as script from './script';
 import { cleanLimits } from '../audio/curves';
 import * as rigDevices from '../rig/devices';
-import type { ShowDoc, Settings, Modules, Cue, CueList, CueIndex, Bus, Device } from './types';
+import type { ShowDoc, Settings, Modules, Cue, CueList, CueIndex, Bus, Device, ImportedFrom } from './types';
 import type { EngineCue, EngineDoc } from '../engine/cue-engine';
 import { t, tn, inSentence } from '../i18n/i18n';
 
@@ -112,7 +112,9 @@ function defaultModules(): Modules {
     'osc-control': { enabled: false, replyPort: 53001 },
     'show-feedback': { enabled: false, patch: '', prefix: '/endlesscues' },
     'lighting-desk': { enabled: false, kind: 'etc-eos', host: '', port: 8000, listenPort: 8001, list: 1 },
-    'web-remote': { enabled: false, port: 8137, control: true, key: '' },
+    // (GO and Panic once it is on; the faders and Load to Time only when asked for too. Its key is never kept in the
+    //  show: a key that lets anyone press GO is this computer's, app/main/host.ts `remoteKey`)
+    'web-remote': { enabled: false, port: 8137, control: true, levels: false },
     'backup-link': { enabled: false, role: 'main', patch: '', passcode: '' },
   };
 }
@@ -122,13 +124,17 @@ const isCue = (c: Cue | null): c is Cue => !!c;
 function newId(prefix = 'c') { return `${prefix}_${crypto.randomBytes(4).toString('hex')}`; }
 
 function newShow(title = 'Untitled show'): ShowDoc {
+  const settings = defaultSettings();
+  // a new show's sounds start on its Music bus: a template, so it is seen and can be cleared (Settings ▸ Show). (Not
+  // in the defaults a show file is read with: a show saved before this keeps its sounds where they were, on Effects.)
+  settings.templates = { audio: { bus: 'music' } };
   return {
     format: FORMAT,
     version: VERSION,
     id: newId('show'),
     title,
     notes: '',
-    settings: defaultSettings(),
+    settings,
     modules: defaultModules(),
     lists: [{ id: newId('list'), name: 'Main', cues: [] }],
   };
@@ -206,6 +212,11 @@ function normalise(input: any): { doc: ShowDoc; warnings: string[] } {
     lists: [],
   };
   if (!Array.isArray(doc.settings.audio.buses) || !doc.settings.audio.buses.length) doc.settings.audio.buses = DEFAULT_BUSES.map((b) => ({ ...b }));
+  // the web remote's key, as an older app wrote it into the show: never the show's (ShowDocument.open hands it to the host)
+  delete (doc.modules['web-remote'] as { key?: unknown }).key;
+  // a show saved before the faders had a switch of their own had them with GO: it keeps them (a new show starts without)
+  const wr = ((input.modules || {}) as Record<string, { levels?: unknown } | undefined>)['web-remote'];
+  if (wr && typeof wr === 'object' && !('levels' in wr)) doc.modules['web-remote'].levels = true;
   // OSC control's one passcode, as a show saved by 0.3.0-alpha.5 or earlier may still have it: a passcode that may do
   // everything, as it was. (Left out, the show would be open to any sender on the network.)
   {
@@ -268,7 +279,23 @@ function normalise(input: any): { doc: ShowDoc; warnings: string[] } {
     doc.lists.push({ id: l.id || newId('list'), name: String(l.name || `List ${i + 1}`), ...(cart.cleanCart(l.cart) ? { cart: cart.cleanCart(l.cart)! } : {}), cues: (Array.isArray(l.cues) ? l.cues : []).map((c: unknown, j: number) => cleanCue(c, `${l.name || 'list'} #${j + 1}`)).filter(isCue) });
   }
   if (!doc.lists.length) doc.lists.push({ id: newId('list'), name: 'Main', cues: [] });
+  const imported = cleanImported(input.imported);
+  if (imported) doc.imported = imported;
   return { doc, warnings };
+}
+
+/** The import report a show keeps (types.ts `ImportedFrom`), as this version reads it; null when there is none to read. */
+function cleanImported(v: any): ImportedFrom | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v) || !Array.isArray(v.summary)) return null;
+  const n = (x: unknown) => (Number.isFinite(Number(x)) && Number(x) >= 0 ? Math.round(Number(x)) : 0);
+  const c = v.counts && typeof v.counts === 'object' ? v.counts : {};
+  const made: Record<string, number> = {};
+  for (const [k, x] of Object.entries(v.made && typeof v.made === 'object' ? v.made : {})) if (/^[a-z]+$/.test(k) && n(x)) made[k] = n(x);
+  return {
+    source: String(v.source || ''), qlabVersion: String(v.qlabVersion || ''), title: String(v.title || ''),
+    counts: { lists: n(c.lists), cues: n(c.cues), patches: n(c.patches) }, made,
+    summary: v.summary.filter((x: unknown) => typeof x === 'string').slice(0, 200),
+  };
 }
 
 /** A clock trigger: "19:30", "19:30:15", optionally followed by the days it holds on ("mon tue", "sat,sun").
@@ -360,6 +387,7 @@ function problems(doc: ShowDoc): Problem[] {
     if (c.type === 'network' && c.message && (c.format || 'osc') === 'osc' && !String(c.message).trim().startsWith('/')) out.push({ id: c.id, level: 'error', why: t('an OSC message starts with /, or set “Message is”') });
     if (c.type === 'network' && c.message && c.format === 'hex') { try { netRaw.hex(c.message); } catch (err) { out.push({ id: c.id, level: 'error', why: t('its message is not hex: {why}', { why: (err as Error).message }) }); } }
     if (c.type === 'network' && c.format && c.format !== 'osc' && Number(c.duration) > 0) out.push({ id: c.id, level: 'warning', why: t('text and hex are sent once: the duration does nothing') });
+    if (c.type === 'network' && c.format && c.format !== 'osc' && networkCue.fades(c)) out.push({ id: c.id, level: 'warning', why: t('text and hex are sent as typed: Fade from and Fade to do nothing') });
     if (c.type === 'network' && (c.format || 'osc') === 'osc' && /#[xy]#/.test(String(c.message || ''))) { try { if (!networkCue.parsePath(c.path).length) out.push({ id: c.id, level: 'error', why: t('#x# or #y# with no path to follow') }); } catch (err) { out.push({ id: c.id, level: 'error', why: (err as Error).message }); } }
     if (c.type === 'network' && c.patch === undefined && patches.size > 1) out.push({ id: c.id, level: 'error', why: t('no network patch chosen') });
     if (c.type === 'midi' && c.midi) { try { midi.encode(midi.parseText(c.midi)); } catch (err) { out.push({ id: c.id, level: 'error', why: t('its MIDI message is not one: {why}', { why: (err as Error).message }) }); } }

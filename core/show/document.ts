@@ -36,7 +36,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { EventEmitter } from 'events';
 import * as show from './show';
-import { applyOps } from './ops';
+import { applyOps, OpError } from './ops';
+import { outsideChange, clashes } from './outside';
 import { diffShows, describe, summary } from './diff';
 import { take } from './take';
 import * as versions from './versions';
@@ -64,6 +65,10 @@ export interface Proposal {
   counts: ReturnType<typeof summary> & { files: number };
   made: string[];
   files: CheckedFile[];
+  /** The show it was made against (a change made in the window since is brought under it on accept: `rebase`). */
+  from: ShowDoc;
+  /** A change read from show.json changed outside the app: the file as it was then (answering it answers the file). */
+  disk?: ShowDoc;
 }
 
 /** What an edit (or an accepted proposal) did: the cues it made, their refs, whether anything changed, and the files it wrote. */
@@ -74,6 +79,20 @@ export interface DocChange { doc: ShowDoc; reason: string }
 
 /** What a show folder holds that could be opened in place of a show file that cannot be read. */
 export interface Rescue { from: 'version' | 'backup'; label: string; doc: ShowDoc }
+
+/**
+ * show.json was changed outside the app since this show last read or wrote it, and nobody here has answered that
+ * change (accepted, turned down, or reloaded): a save would write over it, so save() refuses until told to (`over`).
+ * `disk`: the file as it is now.
+ */
+export class DiskChanged extends Error {
+  disk: ShowDoc;
+  constructor(disk: ShowDoc) {
+    super(t('show.json was changed outside the app and that change has not been answered: nothing was saved'));
+    this.name = 'DiskChanged';
+    this.disk = disk;
+  }
+}
 
 /** The show file is there and cannot be read. `rescue`: what the folder has to open in its place (null: nothing). */
 export class ShowUnreadable extends Error {
@@ -98,6 +117,8 @@ class ShowDocument extends EventEmitter {
   proposalSeq: number;
   doc: ShowDoc;
   saved: ShowDoc;
+  onDisk: ShowDoc;
+  remoteKey: string;
   assisted: boolean;
   recovered: boolean;
   made: boolean;
@@ -118,6 +139,8 @@ class ShowDocument extends EventEmitter {
     this.proposalSeq = 0;
     this.doc = doc ? show.normalise(doc).doc : show.newShow();
     this.saved = this.doc;    // the document as it is on disk (a new, untitled show: as it was made)
+    this.onDisk = this.doc;   // show.json as this show last read or wrote it, or as it was when a change made to it outside was answered
+    this.remoteKey = '';      // a web remote's key found in an older show file: this computer's now (the host keeps it), never the show's
     this.assisted = false;    // an accepted proposal is among the unsaved changes (the version says so)
     this.recovered = false;   // opened with unsaved changes from last time
     this.made = false;        // open() made this show (its folder had none): it was made on this computer
@@ -171,7 +194,10 @@ class ShowDocument extends EventEmitter {
         raw = JSON.parse(show.stringify(found.doc));
       }
       if (!r) r = show.normalise(raw);
-      d.doc = d.saved = r.doc; d.warnings = r.warnings;
+      d.doc = d.saved = d.onDisk = r.doc; d.warnings = r.warnings;
+      // (an older app wrote the web remote's key into the show: it is read out here, and the next save leaves it out)
+      const wr = raw && typeof raw === 'object' ? ((raw as { modules?: Record<string, { key?: unknown }> }).modules || {})['web-remote'] : null;
+      if (wr && typeof wr.key === 'string' && wr.key.trim()) d.remoteKey = wr.key.trim();
       // unsaved changes from a session that ended without saving or discarding them
       try {
         const j = show.normalise(JSON.parse(fs.readFileSync(ShowDocument.journalPath(showDir), 'utf8'))).doc;
@@ -194,9 +220,29 @@ class ShowDocument extends EventEmitter {
     if (!this.showDir) return;
     fs.mkdirSync(this.showDir, { recursive: true });
     versions.atomicWrite(ShowDocument.filePath(this.showDir), show.stringify(this.doc), { durable: true });
-    this.saved = this.doc;
+    this.saved = this.onDisk = this.doc;
     this.journal();
   }
+
+  /** show.json as it is on disk now (null: not there, or not readable as a show: half-written, say). */
+  readDisk(): ShowDoc | null {
+    if (!this.showDir) return null;
+    try { return show.normalise(JSON.parse(fs.readFileSync(ShowDocument.filePath(this.showDir), 'utf8'))).doc; } catch { return null; }
+  }
+
+  /**
+   * show.json changed outside the app and not answered yet: the file as it is (`disk`), and its changes brought onto
+   * the show as it is in the window (outside.ts; null when the window already has them all). null: nothing to answer.
+   */
+  diskChange(): { disk: ShowDoc; outside: ReturnType<typeof outsideChange> } | null {
+    const disk = this.readDisk();
+    if (!disk || show.stringify(disk) === show.stringify(this.onDisk)) return null;
+    return { disk, outside: outsideChange(this.onDisk, disk, this.doc) };
+  }
+
+  /** A change made to show.json outside the app has been answered (taken in, turned down, or saved over): `disk` is
+   *  the file as it was answered, and only a change after it is news. */
+  answerDisk(disk: ShowDoc) { this.onDisk = disk; }
 
   /**
    * The crash journal: the working document while it differs from the saved one, nothing otherwise. A show with no
@@ -227,7 +273,11 @@ class ShowDocument extends EventEmitter {
   get unkept() { return this.dirty || (!this.showDir && hasCues(this.doc)); }
 
   /** Whether anything is pending. */
-  get dirty() { return this.doc !== this.saved && show.stringify(this.doc) !== show.stringify(this.saved); }
+  get dirty() {
+    if (this.doc !== this.saved && show.stringify(this.doc) !== show.stringify(this.saved)) return true;
+    // (a change made outside and answered, then undone: the file still holds it, so there is something to write)
+    return this.onDisk !== this.saved && show.stringify(this.doc) !== show.stringify(this.onDisk);
+  }
 
   /** What is pending, change by change (diff.ts), from the saved show to the working one. */
   unsaved() {
@@ -238,10 +288,18 @@ class ShowDocument extends EventEmitter {
   }
 
   /** Keep what is pending: write the show and record a version of it. Returns the version (or null: nothing to save, no folder). */
-  save({ note = '' }: { note?: string } = {}): (VersionEntry & { same?: boolean }) | null {
+  /** show.json changed outside the app and not answered: refused (DiskChanged) unless `over`, and what the file held
+   *  is kept as a version before it is written over, so nothing anyone wrote there is lost. */
+  save({ note = '', over = false }: { note?: string; over?: boolean } = {}): (VersionEntry & { same?: boolean }) | null {
     if (!this.showDir) throw new Error(t('save the show to a folder first'));
     const first = !versions.list(this.showDir).length;
     if (!this.dirty && !first) return null;
+    const disk = this.readDisk();
+    if (disk && show.stringify(disk) !== show.stringify(this.onDisk) && !over) throw new DiskChanged(disk);
+    // (the file holds what no version has and the save is not about to write: it is kept first)
+    if (disk && show.stringify(disk) !== show.stringify(this.saved) && show.stringify(disk) !== show.stringify(this.doc)) {
+      versions.save(this.showDir, disk, { note: t('show.json as it was before this save wrote over it (changed outside the app)'), author: 'outside' });
+    }
     const text = note || (first && !this.dirty ? t('first version') : describe(this.unsaved()));
     const author = this.assisted ? 'assistant' : 'you';
     this.write();
@@ -349,32 +407,31 @@ class ShowDocument extends EventEmitter {
     const changes = diffShows(this.doc, r.doc);
     const carried = this.filesFor(files);
     this.displaced = this.proposal;
-    this.proposal = { id: `p${++this.proposalSeq}`, summary: text || ShowDocument.proposalText(changes, carried), author, ops, doc: r.doc, base: show.hash(this.doc), changes, counts: { ...summary(changes), files: carried.length }, made: r.made, files: carried };
+    this.proposal = { id: `p${++this.proposalSeq}`, summary: text || ShowDocument.proposalText(changes, carried), author, ops, doc: r.doc, base: show.hash(this.doc), from: this.doc, changes, counts: { ...summary(changes), files: carried.length }, made: r.made, files: carried };
     this.emit('proposal', this.proposal);
     return this.proposal;
   }
 
   /** Stage a whole draft for review (the assistant's working copy, itself built only by edit operations). `files` as for propose:
    *  a draft that is the show as it stands, with files, is a proposal of files alone. */
-  proposeDocument(draft: unknown, { summary: text = '', author = 'assistant', files = null }: { summary?: string; author?: string; files?: ShowFile[] | null } = {}): Proposal {
+  proposeDocument(draft: unknown, { summary: text = '', author = 'assistant', files = null, disk }: { summary?: string; author?: string; files?: ShowFile[] | null; disk?: ShowDoc } = {}): Proposal {
     const doc = show.normalise(draft).doc;
     const changes = diffShows(this.doc, doc);
     const carried = this.filesFor(files);
     this.displaced = this.proposal;
-    this.proposal = { id: `p${++this.proposalSeq}`, summary: text || ShowDocument.proposalText(changes, carried), author, ops: null, doc, base: show.hash(this.doc), changes, counts: { ...summary(changes), files: carried.length }, made: [], files: carried };
+    this.proposal = { id: `p${++this.proposalSeq}`, summary: text || ShowDocument.proposalText(changes, carried), author, ops: null, doc, base: show.hash(this.doc), from: this.doc, changes, counts: { ...summary(changes), files: carried.length }, made: [], files: carried, ...(disk ? { disk } : {}) };
     this.emit('proposal', this.proposal);
     return this.proposal;
   }
 
   /** The proposal lands: one undoable edit, pending like any other until the show is saved. */
   accept(id?: string | null): Edited {
-    const p = this.proposal;
-    if (!p || (id && p.id !== id)) throw new Error(t('no such proposal'));
-    if (p.base !== show.hash(this.doc)) throw new Error(t('the show changed since this was proposed; ask again'));
+    const p = this.current(id);
     // its files first, checked again against the folder as it is now: if one cannot be written, nothing has changed
     // and the proposal is still waiting
     const written = p.files && p.files.length ? showFiles.write(this.showDir!, p.files) : [];
     this.proposal = null; this.displaced = null;
+    if (p.disk) this.answerDisk(p.disk);
     let r: Edited;
     if (p.ops) r = this.edit(p.ops, { label: p.summary, reason: 'proposal' });
     else {
@@ -402,9 +459,7 @@ class ShowDocument extends EventEmitter {
    * files are written only when the rest is accepted.
    */
   acceptPart(id: string | null | undefined, keys: readonly string[]): Edited & { taken: string[]; left: number } {
-    const p = this.proposal;
-    if (!p || (id && p.id !== id)) throw new Error(t('no such proposal'));
-    if (p.base !== show.hash(this.doc)) throw new Error(t('the show changed since this was proposed; ask again'));
+    const p = this.current(id);
     const tk = take(this.doc, p.doc, keys);
     const r = this.edit(tk.ops, { label: describe(tk.changes), reason: 'proposal', keepIds: true });
     if (r.changed) this.assisted = true;
@@ -415,9 +470,7 @@ class ShowDocument extends EventEmitter {
   /** One change of the proposal is turned down (or several, as for acceptPart, with what goes with them): the
    *  proposal becomes the show it would make without them, and the rest keeps waiting. Nothing in the show changes. */
   rejectPart(id: string | null | undefined, keys: readonly string[]): { dropped: string[]; left: number } {
-    const p = this.proposal;
-    if (!p || (id && p.id !== id)) throw new Error(t('no such proposal'));
-    if (p.base !== show.hash(this.doc)) throw new Error(t('the show changed since this was proposed; ask again'));
+    const p = this.current(id);
     const tk = take(p.doc, this.doc, keys);
     this.narrow(p, tk.doc);
     return { dropped: tk.keys, left: this.proposal ? this.proposal.changes.length : 0 };
@@ -429,13 +482,36 @@ class ShowDocument extends EventEmitter {
     const changes = diffShows(this.doc, doc);
     this.displaced = null;
     this.proposal = changes.length || (p.files && p.files.length)
-      ? { ...p, ops: null, doc, base: show.hash(this.doc), changes, counts: { ...summary(changes), files: p.files ? p.files.length : 0 }, made: [] }
+      ? { ...p, ops: null, doc, base: show.hash(this.doc), from: this.doc, changes, counts: { ...summary(changes), files: p.files ? p.files.length : 0 }, made: [] }
       : null;
+    if (!this.proposal && p.disk) this.answerDisk(p.disk);
     this.emit('proposal', this.proposal);
+  }
+
+  /**
+   * The waiting proposal (`id`, when given, must be it), made to fit the show as it is now. Changed in the window
+   * since it was made, its changes are brought onto the show as it is (outside.ts: each on its own, the window's own
+   * kept), so a rename proposed for one cue still lands after another cue was renamed here. Refused in words when
+   * the two touch the same thing, or the proposal cannot be brought across whole.
+   */
+  private current(id?: string | null): Proposal {
+    const p = this.proposal;
+    if (!p || (id && p.id !== id)) throw new OpError(t('no such proposal'), -1);
+    if (p.base === show.hash(this.doc)) return p;
+    const r = outsideChange(p.from, p.doc, this.doc);
+    const met = clashes(p.from, p.doc, this.doc);
+    if (met.length) throw new OpError(t('The show has changed since this was proposed, in the same place: {what}. Reject it, and ask again.', { what: met.slice(0, 3).join(', ') }), -1);
+    if (r && (r.whole || r.skipped.length)) throw new OpError(t('The show has changed since this was proposed, and not every part of it can be brought onto the show as it is now. Reject it, and ask again.'), -1);
+    const doc = r ? r.doc : this.doc;
+    const changes = diffShows(this.doc, doc);
+    const np: Proposal = { ...p, ops: null, doc, base: show.hash(this.doc), from: this.doc, changes, counts: { ...summary(changes), files: p.files ? p.files.length : 0 }, made: [] };
+    this.proposal = np;
+    return np;
   }
 
   reject(id?: string | null) {
     if (!this.proposal || (id && this.proposal.id !== id)) return false;
+    if (this.proposal.disk) this.answerDisk(this.proposal.disk);
     this.proposal = null; this.displaced = null;
     this.emit('proposal', null);
     return true;

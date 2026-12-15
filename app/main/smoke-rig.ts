@@ -32,6 +32,9 @@ async function run({ host, check, until, sleep }: Pick<Smoke, 'host' | 'check' |
     { op: 'show.set', path: 'settings.rig.checks', value: [{ id: 'k1', text: 'Fresh batteries in both lanterns' }] }], label: 'add a lantern' });
   check('a device is added by an edit, undoable and unsaved like any other', !add.error && snap().doc.settings.rig.devices.length === 1 && snap().show.canUndo && snap().show.unsaved.some((c) => c.kind === 'device-added' && c.label === 'Lantern A'), add.error || snap().show.unsaved.map((c) => c.kind));
   check('…its row is on the Rig, not yet answering, with Ask again and Try', !!row('device.lantern_a') && row('device.lantern_a')!.label === 'Lantern A' && row('device.lantern_a')!.state !== 'ready' && row('device.lantern_a')!.actions.map((a) => a.id).join() === 'ask,try', row('device.lantern_a'));
+  host.cmd({ op: 'edit', ops: [{ op: 'cue.set', id: add.refs.q, props: { name: 'Lantern breathes' } }], label: 'name' });
+  check('…and, once given a name of its own, the list’s Target column still says what it does', (host.snapshot(true) as { does?: Record<string, string> }).does![add.refs.q] === 'Lantern A ▸ Effect (breathe)', (host.snapshot(true) as { does?: Record<string, string> }).does);
+  host.cmd({ op: 'undo' });
   check('a Device cue is named for what it does', snap().rows.some((r) => r.type === 'device' && r.name === 'Lantern A ▸ Effect (breathe)') && !snap().problems.some((p) => p.id === add.refs.q), snap().rows.map((r) => r.name));
 
   // GO: its message goes to the device (three times with one id, written in the monitor once)

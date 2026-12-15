@@ -32,7 +32,11 @@ async function after({ host, check, until, page, sleep }: Pick<Smoke, 'host' | '
   { const n = 44100 * 31, x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = Math.sin(2 * Math.PI * 220 * i / 44100) * 0.2; writeWav(long, x); }
   const busOf = (id: string) => { const c: Partial<Cue> = host.document.doc.lists[0].cues.find((q) => q.id === id) || {}; return c.bus || 'effects'; };
   const one = await host.cmd({ op: 'import', paths: [long] });
-  check('a long sound added to a new show is on the bus every Audio cue starts on', one && one.made && busOf(one.made[0]) === 'effects', one);
+  check('a long sound added to a new show is on the bus a new show’s sounds start on (its Audio template: Music)', one && one.made && busOf(one.made[0]) === 'music', one);
+  // (with no template, as a show saved before: on Effects, the bus an Audio cue that names none plays on)
+  host.cmd({ op: 'template', type: 'audio', clear: true });
+  const plain = await host.cmd({ op: 'import', paths: [long] });
+  check('…and with the template cleared, on Effects', plain && plain.made && busOf(plain.made[0]) === 'effects', plain);
   host.cmd({ op: 'edit', ops: [{ op: 'show.set', path: 'settings.editing.longSoundsToMusic', value: true }], label: 'long sounds go on the Music bus' });
   const two = await host.cmd({ op: 'import', paths: [long] });
   check('…and on Music once the show asks for that (Settings ▸ Show)', two && two.made && busOf(two.made[0]) === 'music', [two, host.document.doc.settings.editing]);

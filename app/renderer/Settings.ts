@@ -40,6 +40,7 @@ function ShowPane({ s, info }: { s: State; info: Info }) {
     <${Row} title=${t('Notes')}><${TextBox} area value=${s.doc.notes} onCommit=${(v: string) => set('notes', v)} /><//>
     <${Row} title=${t('Show folder')} help=${s.show.dir || t('Not saved yet. Versions and media need a folder.')}>
       ${s.show.dir ? html`<button class="btn" onClick=${() => ec.app({ op: 'reveal' })}>${info.platform === 'darwin' ? t('Show in Finder') : t('Show in folder')}</button>` : html`<button class="btn primary" onClick=${() => ec.app({ op: 'save-as' })}>${t('Save the show…')}</button>`}<//>
+    <${Script} s=${s} />
     ${s.show.dir ? html`<${UnusedMedia} s=${s} info=${info} />` : null}
     <${Building} s=${s} info=${info} />
     <div class="setting" style="grid-template-columns:1fr"><div class="txt"><b>${t('Cue lists')}</b><span>${t('Choose one in the title bar. A cart is a grid of buttons.')}</span></div>
@@ -59,6 +60,17 @@ function ShowPane({ s, info }: { s: State; info: Info }) {
       </div></div>`;
 }
 
+/** The show's script: a text file in the show folder whose "@cue 12 Thunder" lines mark where each cue is called
+ *  (core/rig/script.ts). The Rig page and Check say which marks have no cue. */
+function Script({ s }: { s: State }) {
+  const file = (s.doc.settings.rig && s.doc.settings.rig.script) || '';
+  const choose = () => ec.app({ op: 'choose-script' });      // (a file outside the show folder is refused by the app, in a dialog)
+  return html`<${Row} title=${t('The show’s script')} help=${file ? t('Its “@cue 12 Thunder” marks are compared with the cues: the Rig page and Check say which have none.') : t('A text file in the show folder, with a line “@cue 12 Thunder” where each cue is called.')}>
+    <div class="row-flex" data-script=${file}>${file ? html`<span class="mono">${file}</span>` : null}
+      <button class="btn small" disabled=${!s.show.dir} title=${s.show.dir ? '' : t('Save the show to a folder first: the script is a file in it.')} onClick=${choose}>${file ? t('Change…') : t('Choose…')}</button>
+      ${file ? html`<button class="btn ghost small" onClick=${() => set('settings.rig.script', '', 'no script')}>${t('None')}</button>` : null}</div><//>`;
+}
+
 /** How the list behaves while the show is built: numbering, the playhead and the selection, and the cue templates. */
 function Building({ s, info }: { s: State; info: Info }) {
   const ed: Partial<ShowSettings['editing']> = s.doc.settings.editing || {}, tpls = Object.entries(s.doc.settings.templates || {}).filter(([ty, v]) => info.types[ty] && v && typeof v === 'object');
@@ -73,7 +85,7 @@ function Building({ s, info }: { s: State; info: Info }) {
     <div class="setting" style="grid-template-columns:1fr"><div class="txt"><b>${t('Cue templates')}</b><span>${t('Make one with “Start like this one” in a cue’s inspector.')}</span></div>
       ${tpls.length ? html`<div class="tablelike" style="margin-top:8px">${tpls.map(([ty, v]) => html`<div class="tr" style="grid-template-columns:110px 1fr 30px" key=${ty}>
         <span>${info.types[ty].glyph} ${t(info.types[ty].label)}</span>
-        <span class="dim" style="white-space:normal">${Object.entries(v).map(([k, x]) => `${labelOf(ty, k)}: ${typeof x === 'object' ? '…' : x}`).join(' · ') || t('nothing set')}</span>
+        <span class="dim" style="white-space:normal">${Object.entries(v).map(([k, x]) => `${labelOf(ty, k)}: ${typeof x === 'object' ? '…' : k === 'bus' ? ((s.doc.settings.audio.buses || []).find((b) => b.id === x) || { name: x }).name : x}`).join(' · ') || t('nothing set')}</span>
         <button class="btn ghost small icon" title=${t('Clear the template')} onClick=${() => cmd({ op: 'template', type: ty, clear: true })}>×</button></div>`)}</div>`
         : html`<div class="dim" style="margin-top:6px">${t('None yet: new cues start plain.')}</div>`}</div>`;
 }
@@ -206,44 +218,66 @@ function VideoPane({ s }: { s: State }) {
 
 /** The monitor: every OSC and MIDI message in and out, as it happens, and a line to send one by hand. */
 /** One message in or out, as the monitor lists it (the host's network hub). */
-interface MonitorEntry { n: number; at: number; dir: 'in' | 'out'; who?: string; text: string; ok?: boolean; why?: string; label?: string; unused?: boolean }
+interface MonitorEntry { n: number; at: number; dir: 'in' | 'out'; who?: string; text: string; ok?: boolean; why?: string; label?: string; unused?: boolean; types?: string; beat?: boolean; note?: string; held?: boolean }
+
+/** An OSC message's type tags, as the monitor shows them after it: "i f" (an int, then a float). */
+const TYPE_NAMES: Record<string, string> = { i: 'int', f: 'float', s: 'string', b: 'blob', h: 'int64', d: 'double', T: 'true', F: 'false', N: 'nil', I: 'impulse', t: 'timetag', c: 'char', r: 'colour', m: 'MIDI' };
+
+/** What a message can be sent to, in one list: the show's devices on the network (the Rig's), then the patches of
+ *  shows made before there were devices. */
+export const sendables = (s: State): { id: string; name: string }[] => [
+  ...((s.doc.settings.rig && s.doc.settings.rig.devices) || []).filter((d) => d.via !== 'midi').map((d) => ({ id: d.id, name: d.name })),
+  ...s.doc.settings.network.patches.map((p) => ({ id: p.id, name: p.name }))];
 
 export function Monitor({ s, tall }: { s: State; tall?: boolean }) {
   const [entries, setEntries] = useState<MonitorEntry[]>([]);
   const [paused, setPaused] = useState(false);
   const [dir, setDir] = useState('all');
+  const [beats, setBeats] = useState(false);
   const [text, setText] = useState('');
   const [to, setTo] = useState('');
-  const since = useRef(0), box = useRef<HTMLDivElement>(null);
+  const [unseen, setUnseen] = useState(0);
+  const since = useRef(0), box = useRef<HTMLDivElement>(null), atEnd = useRef(true);
   useEffect(() => {
     if (paused) return undefined;
     let alive = true;
-    const pull = async () => { const r: Reply = await window.ec.cmd({ op: 'net-monitor', since: since.current }); if (!alive || !r || !r.entries || !r.entries.length) return; since.current = r.entries[r.entries.length - 1].n; setEntries((old) => [...old, ...r.entries].slice(-300)); };
+    const pull = async () => { const r: Reply = await window.ec.cmd({ op: 'net-monitor', since: since.current, beats }); if (!alive || !r || !r.entries || !r.entries.length) return; since.current = r.entries[r.entries.length - 1].n; setEntries((old) => [...old, ...r.entries].slice(-300)); if (!atEnd.current) setUnseen((n) => n + r.entries.length); };
     pull(); const timer = setInterval(pull, 400);
     return () => { alive = false; clearInterval(timer); };
-  }, [paused]);
-  useEffect(() => { if (box.current && !paused) box.current.scrollTop = box.current.scrollHeight; }, [entries.length]);
-  const patches = s.doc.settings.network.patches;
+  }, [paused, beats]);
+  // it follows the newest line while it is scrolled to the bottom; scrolled up, it stays put and says how many came since
+  const last = entries.length ? entries[entries.length - 1].n : 0;
+  useEffect(() => { if (box.current && !paused && atEnd.current) box.current.scrollTop = box.current.scrollHeight; }, [last]);
+  const onScroll = () => { const b = box.current; if (!b) return; atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 24; if (atEnd.current) setUnseen(0); };
+  const toEnd = () => { const b = box.current; if (b) b.scrollTop = b.scrollHeight; atEnd.current = true; setUnseen(0); };
+  // what can be sent to: the show's devices on the network, then its patches
+  const patches = sendables(s);
   const isMidi = text.trim() !== '' && !text.trim().startsWith('/');
   const send = () => { if (!text.trim()) return; if (isMidi) cmd({ op: 'midi-send', text: text.trim() }); else cmd({ op: 'net-send', patch: to || (patches[0] && patches[0].id) || null, text: text.trim() }); };
   const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour12: false }) + '.' + String(at % 1000).padStart(3, '0').slice(0, 2);
   const shown = entries.filter((e) => dir === 'all' || e.dir === dir);
+  const typesOf = (e: MonitorEntry) => (e.types ? html` <span class="ty" title=${e.types.split('').map((c) => TYPE_NAMES[c] || c).join(', ')}>${e.types.split('').join(' ')}</span>` : null);
+  const tag = (e: MonitorEntry) => (e.ok === false ? html`<span class="y" title=${e.why || ''}>${e.why}</span>` : e.unused ? html`<span class="y" title=${e.why || t('No trigger or command matched it')}>${e.why ? t('did nothing: {why}', { why: e.why }) : t('did nothing')}</span>` : e.note ? html`<span class="y note" title=${e.note}>${e.note}</span>` : null);
   const pauseWord = t('Pause'), clearWord = t('Clear'), sendWord = t('Send');      // i18n: verbs, buttons: pause the monitor, clear it, send the message typed
   return html`<div class="monitor" style=${tall ? 'display:flex;flex-direction:column;flex:1;min-height:0' : ''}>
-    <div class="row-flex" style="margin-bottom:6px"><b>${t('Monitor')}</b><span class="grow"></span>
+    <div class="row-flex" style="margin-bottom:6px;flex-wrap:wrap;row-gap:6px"><b>${t('Monitor')}</b><span class="grow"></span>
+      <button class=${cx('btn small', beats && 'on')} data-monitor-beats aria-pressed=${beats} title=${t('Each device’s “are you there?”, its answers and its heartbeat: kept out of the monitor unless this is on')} onClick=${() => { since.current = 0; setEntries([]); setBeats(!beats); }}>${t('Heartbeats')}</button>
       <div class="seg">${['all', 'out', 'in'].map((d) => html`<button class=${cx(dir === d && 'on')} onClick=${() => setDir(d)}>${d === 'all' ? t('All') : d === 'out' ? t('Sent') : t('Received')}</button>`)}</div>
       <button class=${cx('btn small', paused && 'standby')} onClick=${() => setPaused(!paused)}>${paused ? t('Paused') : pauseWord}</button>
-      <button class="btn small" onClick=${() => { cmd({ op: 'net-clear' }); setEntries([]); }}>${clearWord}</button></div>
-    <div class="mon-list" style=${tall ? 'height:auto;flex:1;min-height:160px' : ''} ref=${box}>
+      <button class="btn small" onClick=${() => { cmd({ op: 'net-clear' }); setEntries([]); setUnseen(0); }}>${clearWord}</button></div>
+    <div class="mon-wrap" style=${tall ? 'display:flex;flex-direction:column;flex:1;min-height:0' : ''}>
+    <div class="mon-list" style=${tall ? 'height:auto;flex:1;min-height:160px' : ''} ref=${box} onScroll=${onScroll} data-monitor-list>
       ${shown.length === 0 ? html`<div class="nothing" style="padding:18px">${t('Nothing sent or received yet.')}</div>` : null}
-      ${shown.map((e) => html`<div class=${cx('mon', e.dir, e.ok === false && 'bad', e.unused && 'unused')} key=${e.n} title=${e.unused ? t('No trigger or command matched it') : e.why || e.label || ''}>
-        <span class="t">${time(e.at)}</span><span class="d">${e.dir === 'out' ? '→' : '←'}</span><span class="w">${e.who || '—'}</span><span class="m">${e.text}</span>${e.ok === false ? html`<span class="y">${e.why}</span>` : e.unused ? html`<span class="y">${t('did nothing')}</span>` : null}</div>`)}
+      ${shown.map((e) => html`<div class=${cx('mon', e.dir, e.ok === false && 'bad', e.unused && 'unused', e.beat && 'beat')} key=${e.n} title=${e.label || ''}>
+        <span class="t">${time(e.at)}</span><span class="d">${e.dir === 'out' ? '→' : '←'}</span><span class="w" title=${e.who || ''}>${e.who || '—'}</span><span class="m">${e.text}${typesOf(e)}</span>${tag(e)}</div>`)}
+    </div>
+    ${unseen > 0 ? html`<button class="btn small mon-new" data-monitor-new onClick=${toEnd}>${tn(unseen, '{n} new ↓', '{n} new ↓')}</button>` : null}
     </div>
     <div class="row-flex" style="margin-top:6px">
-      <select style="width:150px" value=${to} onChange=${(e: On<HTMLSelectElement>) => setTo(e.target.value)} disabled=${!patches.length}>${patches.length ? patches.map((p) => html`<option value=${p.id}>${p.name}</option>`) : html`<option>${t('no patches')}</option>`}</select>
+      <select style="width:150px" value=${to} onChange=${(e: On<HTMLSelectElement>) => setTo(e.target.value)} disabled=${!patches.length}>${patches.length ? patches.map((p) => html`<option value=${p.id}>${p.name}</option>`) : html`<option>${t('nothing to send to')}</option>`}</select>
       <input type="text" class="mono" placeholder=${t('/address 1 2.5 word   · or note 60')} value=${text} onInput=${(e: On<HTMLInputElement>) => setText(e.target.value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter') send(); }} />
       <button class="btn" disabled=${!text.trim() || (!isMidi && !patches.length)} onClick=${send}>${sendWord}</button></div>
-    <div class="dim" style="font-size:11.5px;margin-top:5px">${t('1 is an integer, 1.0 a float. Force a type:')} <span class="mono">i:1</span> <span class="mono">f:1</span> <span class="mono">s:1</span></div>
+    <div class="dim" style="font-size:11.5px;margin-top:5px">${t('1 is an integer, 1.0 a float. Force a type:')} <span class="mono">i:1</span> <span class="mono">f:1</span> <span class="mono">s:1</span> · ${t('after each message, its types: i int, f float, s text')}</div>
   </div>`;
 }
 
@@ -261,12 +295,15 @@ function NetworkPane({ s, info }: { s: State; info: Info }) {
   const inputState = net.input.error || (net.input.listening ? `${net.input.tcp ? t('listening on UDP and TCP {port}', { port: net.input.port }) : t('listening on UDP {port}', { port: net.input.port })}${net.input.tcpError ? ` (${net.input.tcpError})` : ''}${net.input.connections ? ` · ${t('{n} connected', { n: net.input.connections })}` : ''}` : t('not listening'));
   const and = ` ${t('and')} `;
   const testWord = t('Test');      // i18n: verb, a button: send a test message to this patch      // i18n: joins the reasons: "Listening because OSC control is on and 2 cue triggers."
-  return html`<h2>${t('Network')}</h2><p class="lede">${t('OSC and MIDI. A patch is one piece of equipment, named once.')}</p>
+  const rigCount = ((s.doc.settings.rig && s.doc.settings.rig.devices) || []).length;
+  return html`<h2>${t('Network')}</h2><p class="lede">${t('OSC and MIDI: what comes in, and how it is listened for.')}</p>
 
-    <p class="lede" style="margin-bottom:10px">${t('Devices with named commands are in the Rig.')}</p>
-    <div class="card">
-      <div class="ch"><b>${t('Patches')}</b><span class="st">${patches.length || t('none')}</span></div>
-      ${patches.length === 0 ? html`<p>${t('Choosing a kind fills in its port and commands.')}</p>` : null}
+    ${patches.length === 0 ? html`<div class="card" data-equipment-card>
+      <div class="ch"><b>${t('Equipment')}</b><span class="st">${tn(rigCount, '{n} device in the Rig', '{n} devices in the Rig')}</span></div>
+      <p>${t('Each piece of equipment is a device in the Rig (View ▸ Rig): Network and Device cues, Show feedback and the monitor all send to it.')}</p>
+    </div>` : html`<div class="card">
+      <div class="ch"><b>${t('Patches')}</b><span class="st">${patches.length}</span></div>
+      <p>${t('Equipment named before the Rig had devices. They work as they are, beside the Rig’s devices; the Rig’s checklist can make each one a device.')}</p>
       ${patches.map((p, i) => { const st = net.patches[p.id] || { state: 'idle', text: '' }; const d = dev(p.device || 'generic'); return html`<div class="patch" key=${p.id}>
         <div class="row-flex">
           <span class=${cx('dot', st.state === 'answering' || st.state === 'connected' ? 'go' : st.state === 'error' ? 'danger' : st.state === 'connecting' ? 'standby' : '')} title=${st.text}></span>
@@ -301,7 +338,7 @@ function NetworkPane({ s, info }: { s: State; info: Info }) {
       </div>`; })}
       <div class="row-flex" style="margin-top:10px"><select style="width:260px" value="" onChange=${(e: On<HTMLSelectElement>) => { if (e.target.value) add(e.target.value); e.target.value = ''; }}>
         <option value="">${t('Add a patch…')}</option>${devices.map((x) => html`<option value=${x.id}>${t(x.label)}</option>`)}</select></div>
-    </div>
+    </div>`}
 
     <div class="card">
       <div class="ch"><b>${t('Incoming OSC')}</b><span class="st"><span class=${cx('dot', net.input.error ? 'danger' : net.input.listening ? 'go' : '')}></span>${inputState}</span></div>
@@ -403,7 +440,7 @@ function ModulesPane({ s }: { s: State }) {
           ${f.kind === 'osc-access' ? html`<${OscAccess} cfg=${cfg} />`
             : f.kind === 'bool' ? html`<${Switch} on=${cfg[f.key] !== false} onChange=${(on: boolean) => up(f.key, on)} />`
             : f.kind === 'enum' ? html`<select value=${cfg[f.key]} onChange=${(e: On<HTMLSelectElement>) => up(f.key, e.target.value)}>${f.options!.map((o) => html`<option value=${o}>${(f.labels && f.labels[o]) || o}</option>`)}</select>`
-            : f.kind === 'patch' ? html`<select value=${cfg[f.key] || ''} onChange=${(e: On<HTMLSelectElement>) => up(f.key, e.target.value)}><option value="">${t('— choose a patch —')}</option>${s.doc.settings.network.patches.map((p) => html`<option value=${p.id}>${p.name}</option>`)}</select>`
+            : f.kind === 'patch' ? html`<select value=${cfg[f.key] || ''} onChange=${(e: On<HTMLSelectElement>) => up(f.key, e.target.value)}><option value="">${sendables(s).length ? t('— choose a device —') : t('— add a device in the Rig first —')}</option>${sendables(s).map((p) => html`<option value=${p.id}>${p.name}</option>`)}</select>`
             : html`<${TextBox} mono value=${cfg[f.key] ?? ''} placeholder=${f.placeholder || ''} onCommit=${(v: string) => up(f.key, f.kind === 'number' ? Number(v) || 0 : v)} />`}</div>`)}</div>` : null}
         ${m.enabled && m.status && m.status.urls ? html`<div class="urls">${m.status.urls.map((u: string) => html`<div>${u}</div>`)}</div><p>${t('Open it on a phone on the same network.')}</p>` : null}
         ${m.enabled && m.status && m.status.setup ? html`<p>${m.status.setup}</p>` : null}
@@ -450,6 +487,7 @@ function AssistantPane({ s, info, refreshInfo, say, review }: { s: State; info: 
       <button class="btn" disabled=${!key.trim()} onClick=${async () => { await apply({ [field]: key.trim() }); setKey(''); say(t('Saved on this computer')); }}>${t('Save')}</button>
       ${(field === 'token' ? a.signedIn : a.hasKey) ? html`<button class="btn ghost small" title=${t('Forget it')} onClick=${() => apply({ [field]: '' })}>${t('Forget')}</button>` : null}<//>`;
   return html`<div class="qtitle"><${Qirx} size=${30} state=${qirxState(s).state} /><h2>${t('Assistant')}</h2></div><p class="lede">${t('Describe a change, then review it. It cannot play or save the show.')}</p>
+    ${s.mode === 'show' ? html`<div class="problem warning" style="margin-bottom:14px" data-assistant-show-mode>${t('Show mode: the assistant is asleep, and coding agents may read the show but change and run nothing. These settings are kept; they take effect in Edit mode. Write the guide is for Edit mode too.')}</div>` : null}
     <${Row} title=${t('Who answers')} help=${t('Off: nothing is sent anywhere.')}>
       <select value=${provider} onChange=${(e: On<HTMLSelectElement>) => { setKey(''); apply({ provider: e.target.value }); }}>
         <option value="off">${t('Off')}</option>
@@ -486,11 +524,32 @@ function AssistantPane({ s, info, refreshInfo, say, review }: { s: State; info: 
       <p>${t('Codex, in {file}:', { file: '~/.codex/config.toml' })}</p><pre class="mono snippet">${a.mcpLines ? a.mcpLines.codex : `[mcp_servers.endless_cues]\ncommand = "node"\nargs = [${a.mcpCommand!.replace(/^node /, '')}]`}</pre>
       <p>${rich(t('Add {flag} to work without the app.'), { flag: html`<span class="mono">--show path/to/My.ecshow</span>` })}</p></div>` : null}
     <${Row} title=${t('Write the guide for coding agents')} help=${t('AGENTS.md and CLAUDE.md in the show folder. You review them first.')}>
-      <button class="btn" data-agent-guide disabled=${s.mode === 'show'} onClick=${async () => { let r: Reply; try { r = await ec.cmd({ op: 'agent-guide' }); } catch (err) { r = { error: String((err as Error).message || err) }; } if (!r || r.error) say(/cannot find module/i.test(String(r && r.error)) ? t('Not in this build yet.') : (r && r.error) || t('The app did not answer'), true); else { say(t('The guide is ready to review: nothing is written until you accept')); if (review) review(); } }}>${t('Write the guide…')}</button><//>
+      <button class="btn" data-agent-guide disabled=${s.mode === 'show'} title=${s.mode === 'show' ? t('Show mode: switch to Edit to write it') : ''} onClick=${async () => { let r: Reply; try { r = await ec.cmd({ op: 'agent-guide' }); } catch (err) { r = { error: String((err as Error).message || err) }; } if (!r || r.error) say(/cannot find module/i.test(String(r && r.error)) ? t('Not in this build yet.') : (r && r.error) || t('The app did not answer'), true); else { say(t('The guide is ready to review: nothing is written until you accept')); if (review) review(); } }}>${t('Write the guide…')}</button><//>
     <${Row} title=${t('Show the QIRX')} help=${t('The eye in the side panel.')}>
       <span data-qirx-switch><${Switch} on=${(info.view || {}).qirx !== false} onChange=${async (on: boolean) => { await ec.app({ op: 'view', view: { qirx: on } }); refreshInfo(); }} /></span><//>
     <${Row} title=${t('What is sent')} help=${t('Only when you ask: your message; the show’s outline (cues, settings, file names, each device’s name, address and commands); what it reads to answer (the show folder’s file names, a file you ask it to read, the Rig, the monitor). Never audio, a password or anything outside the show folder. Ollama and the built-in helper send nothing off this computer.')}><span></span><//>
     <p class="lede" style="margin-top:14px">${t('Small local models often cannot call tools reliably.')}</p>`;
+}
+
+/** The command line (Help ▸ The Command Line): what `ec` is, and the lines that run it and the MCP server on this
+ *  computer. It needs no switch: it reads and changes a show folder, not the running app. */
+function CliPane({ info }: { info: Info }) {
+  const c = info.cli;
+  const ec = c ? c.ec : 'node bin/ec.js';
+  return html`<h2>${t('Command line')}</h2><p class="lede">${t('ec works on a show folder from a terminal, with no window: scripts, a repository’s checks, a coding agent. It needs no switch, and does not touch the running app.')}</p>
+    <div class="card" data-cli>
+      <p>${t('On this computer it is run as:')}</p><pre class="mono snippet" data-cli-ec>${ec}</pre>
+      <p>${t('Then a command and the show folder:')}</p>
+      <pre class="mono snippet">${['outline  My.ecshow', 'validate My.ecshow', 'simulate My.ecshow', 'apply    My.ecshow ops.json "note"', 'diff     A.ecshow B.ecshow', 'check    My.ecshow --ask', 'devices  My.ecshow', 'import-qlab Show.qlab5'].map((x) => `ec ${x}`).join('\n')}</pre>
+      <p class="dim">${t('outline: every cue. validate: what would not work (exit code 1). simulate: a dry run of GO. apply: edit operations, checked, saved as a version. diff: what changed. check: is it ready. devices: the equipment and its commands.')}</p>
+    </div>
+    <div class="card">
+      <div class="ch"><b>${t('Coding agents (MCP)')}</b></div>
+      <p>${t('Claude Code, once, in a terminal:')}</p><pre class="mono snippet">${c ? c.mcp.claude : ''}</pre>
+      <p>${t('Codex, in {file}:', { file: '~/.codex/config.toml' })}</p><pre class="mono snippet">${c ? c.mcp.codex : ''}</pre>
+      <p class="dim">${rich(t('With {flag} it works on a show folder without the app. To reach the running app (its state, GO in Edit mode), turn on Settings ▸ Assistant ▸ Let coding agents work on the show.'), { flag: html`<span class="mono">--show path/to/My.ecshow</span>` })}</p>
+    </div>
+    <p>${rich(t('Everything an agent needs, the show file, the operations and the HTTP API, is in {guide}.'), { guide: html`<a href="https://github.com/jeshua/endless_cues/blob/main/docs/agents.md" target="_blank">docs/agents.md</a>` })}</p>`;
 }
 
 /** The keys: every single key the show answers to can be changed here, kept on this computer; the ⌘ shortcuts are the menus'. */
@@ -608,10 +667,11 @@ const NAV: [id: string, label: string, pane: Pane, also: string[], opens: (() =>
   ['integrations', 'Integrations', IntegrationsPane, INTEGRATIONS.map(([x]) => x), () => lastIntegration, true],
   ['assistant', 'Assistant', AssistantPane, [], null, false],
   ['keys', 'Keys', KeysPane, [], null, false],
+  ['cli', 'Command line', CliPane, [], null, false],
   ['about', 'About', AboutPane, [], null, false],
 ];
 /** A section's name in the nav and the Integrations tabs (the tables above keep the English). */
-const sectionLabel = (id: string) => (({ general: t('General'), show: t('Show'), audio: t('Audio'), integrations: t('Integrations'), assistant: t('Assistant'), keys: t('Keys'), about: t('About'),
+const sectionLabel = (id: string) => (({ general: t('General'), show: t('Show'), audio: t('Audio'), integrations: t('Integrations'), assistant: t('Assistant'), keys: t('Keys'), cli: t('Command line'), about: t('About'),
   network: t('Network'), video: t('Video'), light: t('Light'), triggers: t('Triggers'), modules: t('Modules') } as Record<string, string>)[id] || id);
 const entryOf = (section: string) => NAV.find(([id, , , also]) => id === section || also.includes(section)) || NAV[1];
 

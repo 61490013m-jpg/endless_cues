@@ -51,6 +51,6 @@ export function create({ host, net }: ModuleContext) {
         last.live = live;
         if (e.playhead !== last.head) { const r = e.playhead ? row(e.playhead) : { number: '', name: '' }; send(`${cfg!.prefix}/playhead ${q(r.number)} ${q(r.name)}`); last.head = e.playhead; }
       },
-      status() { return { ok: !!cfg!.patch, text: cfg!.patch ? t('{n} sent', { n: sent }) : t('choose a patch to send to') }; },
+      status() { return { ok: !!cfg!.patch, text: cfg!.patch ? t('{n} sent', { n: sent }) : t('choose a device to send to') }; },
     };
   }

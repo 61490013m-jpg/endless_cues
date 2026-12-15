@@ -187,7 +187,8 @@ export interface Modules {
   'osc-control': { enabled: boolean; replyPort: number; passcodes?: Passcode[]; noPasscode?: { view?: boolean; edit?: boolean; control?: boolean } };
   'show-feedback': { enabled: boolean; patch: string; prefix: string };
   'lighting-desk': { enabled: boolean; kind: string; host: string; port: number; listenPort: number; list: number };
-  'web-remote': { enabled: boolean; port: number; control: boolean; key: string };
+  // (its key is this computer's, never the show's: app/main/host.ts `remoteKey`)
+  'web-remote': { enabled: boolean; port: number; control: boolean; levels: boolean };
   'backup-link': { enabled: boolean; role: 'main' | 'backup'; patch: string; passcode: string };
 }
 
@@ -195,6 +196,16 @@ export interface Modules {
 export type CueIndex = Map<string, Cue> & { lists: Map<string, CueList>; devices: Map<string, Device>; mics?: Settings['mics'] };
 
 /** The whole show (show.json). */
+/** What a show imported from a QLab workspace keeps of the import's report, so it can be read again (File ▸ Import Report). */
+export interface ImportedFrom {
+  source: string;               // the workspace's file name
+  qlabVersion: string;
+  title: string;
+  counts: { lists: number; cues: number; patches: number };
+  made: Record<string, number>; // what came across: how many cues of each type here ({ audio: 6, fade: 3 })
+  summary: string[];            // what did not, one line a kind of thing (core/import/qlab.ts `summarise`)
+}
+
 export interface ShowDoc {
   format: string;
   version: number;
@@ -204,4 +215,5 @@ export interface ShowDoc {
   settings: Settings;
   modules: Modules;
   lists: CueList[];
+  imported?: ImportedFrom;      // (a show made from a QLab workspace only)
 }

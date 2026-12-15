@@ -143,5 +143,5 @@ test('a change to a cue’s outputs is said in words in the list of unsaved chan
   const b = applyOps(a, [{ op: 'cue.set', id: a.lists[0].cues[0].id, props: { outputs: [{ 3: 0 }, { 4: 0 }], eq: { low: -6 } } }]).doc;
   const text = JSON.stringify(diffShows(a, b));
   assert.match(text, /outputs 3–4/);
-  assert.match(text, /low -6 dB/);
+  assert.match(text, /low −6 dB/);
 });

@@ -86,7 +86,6 @@ function createRig({ hub, state, engine, overrides, HELD, held: heldBy = null, a
   const held = heldBy || (() => (overrides.osc ? HELD('OSC out') : ''));
   let ticks: Record<string, boolean> = {};      // the checklist's ticks: this sitting's, never the show's
   let found: Awaited<ReturnType<typeof scan>> | null = null, scanning = false;
-  let checkedAt = Date.now();
   let timer: ReturnType<typeof setInterval> | null = null;
   let built: Built | null = null;   // the rows, worked out at most once a second and when something changes
   let stale = true;
@@ -149,7 +148,7 @@ function createRig({ hub, state, engine, overrides, HELD, held: heldBy = null, a
     const f: Facts = { ...facts(), liveness: live.states(), script: scriptFact(), ticks };
     const items = check.items(d, f);
     needed = new Set(items.filter((i) => i.device && i.needed).map((i) => i.device!));
-    built = { doc: d, at: now, items, summary: check.summary(items, checkedAt), facts: f };
+    built = { doc: d, at: now, items, summary: check.summary(items, now), facts: f };      // (`at`: when these rows were worked out, from the devices' states as they are then)
     stale = false;
     return built;
   }
@@ -177,16 +176,21 @@ function createRig({ hub, state, engine, overrides, HELD, held: heldBy = null, a
   const midiOut = new Map<string, string>();        // a MIDI device -> the last message sent to it (the hub keeps this for the others)
   /** One message to a patch or a device. A device with `resend` gets it that many times, 40 ms apart, with one id on the
    *  end, so a prop that acts once on each id is covered against a lost datagram; a faded value is never sent again. */
-  function send(id: string | null, message: string, { label = '', format = 'osc', faded = false }: { label?: string; format?: string; faded?: boolean } = {}): Sent {
+  function send(id: string | null, message: string, { label = '', format = 'osc', faded = false, cue = '' }: { label?: string; format?: string; faded?: boolean; cue?: string } = {}): Sent {
     const d = id ? rigDevices.find(doc(), id) : null;
     const again = d && format === 'osc' && !faded ? Math.min(rigDevices.MAX_RESEND, Number(d.resend) || 0) : 0;
-    if (again < 1) return hub.send(id, message, { label, format });
+    // (sent to a device whose own "are you there?" is going unanswered: the monitor's line says so)
+    const said = (e: Sent) => { if (d && e.ok && silent(d.id)) e.note = t('{device} is not answering', { device: d.name }); return e; };
+    if (again < 1) return said(hub.send(id, message, { label, format, cue }));
     const text = `${message} #${Math.floor(Math.random() * 0x1000000).toString(16).padStart(6, '0')}`;
-    const entry = hub.send(id, text, { label, format });
+    const entry = said(hub.send(id, text, { label, format, cue }));
     // (the repeats are not written in the monitor; held back, or refused, there is nothing to repeat)
     if (entry.ok) for (let k = 1; k < again; k++) { const t = setTimeout(() => hub.send(id, text, { label, format, quiet: true }), k * rigDevices.RESEND_GAP_MS); if (t.unref) t.unref(); }
     return entry;
   }
+
+  /** Whether a device is asked whether it is there, and is not answering. */
+  function silent(id: string) { const how = ((rigDevices.find(doc(), id) || {}).alive || {}).how; const l = (how === 'ask' || how === 'heartbeat') && live.state(id); return !!l && l.state === 'problem'; }
 
   /** A device's command, sent once by a person's hand (the Rig's Try). */
   function tryCommand(c: Extract<RigCommand, { op: 'device-try' }>) {
@@ -234,7 +238,7 @@ function createRig({ hub, state, engine, overrides, HELD, held: heldBy = null, a
       case 'rig-check': {
         readFolder(true); readScript(true);
         const asked = devices().filter((d) => (d.alive || {}).how === 'ask' && d.host && Number(d.port) > 0 && !held());
-        return Promise.all(asked.map((d) => live.ask(d.id))).then(() => { checkedAt = Date.now(); stale = true; changed(); return { summary: build().summary }; });
+        return Promise.all(asked.map((d) => live.ask(d.id))).then(() => { stale = true; changed(); return { summary: build().summary }; });
       }
       case 'rig-scan': {
         if (state.mode === 'show') return { error: t('Show mode: nothing is looked for on the network during a show (switch to Edit)') };
@@ -287,13 +291,13 @@ function createRig({ hub, state, engine, overrides, HELD, held: heldBy = null, a
   };
 
   return {
-    service, snapshot, send,
+    service, snapshot, send, silent,
     handles: (op: string) => (OPS as readonly string[]).includes(op),
     cmd,
     /** The show changed: its devices to the liveness, and the rows are worked out again. */
     configure() { const list = devices(); heldWas = held(); live.configure(list, { held: heldWas }); timerFor(list); stale = true; },
     /** A show was opened: the ticks, what a scan found and what was read of the folder belonged to the last one. */
-    opened() { ticks = {}; found = null; files = null; marks = null; checkedAt = Date.now(); stale = true; midiOut.clear(); },
+    opened() { ticks = {}; found = null; files = null; marks = null; stale = true; midiOut.clear(); },
     wantsInput: () => devices().some((d) => (d.alive || {}).how === 'heartbeat'),
     close() { if (timer) clearInterval(timer); timer = null; clearTimeout(again ?? undefined); live.close(); },
   };

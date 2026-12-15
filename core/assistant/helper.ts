@@ -8,7 +8,8 @@
  *
  *   cues from the sounds in the folder · add a device from a model · look for props · a cue that sends a
  *   device's command · is everything ready? · why is X not answering? · firmware for a prop · the hand-over ·
- *   renumber a list in tens · check the show · make a patch a device · five one-line edits · and where a thing is
+ *   renumber a list in tens, or 1, 2, 3 · every sound's fade-out or level at once · cues at the script's marks ·
+ *   check the show · make a patch a device · five one-line edits · and where a thing is
  *   in the window, or its key (from app-guide.ts, with the place pointed at)
  *
  * It matches phrasings loosely and understands nothing: asked anything else it says what it does, in the
@@ -20,6 +21,7 @@
 import * as starters from './starters';
 import { quickListing } from './tools';
 import * as show from '../show/show';
+import * as templates from '../show/templates';
 import * as rigDevices from '../rig/devices';
 import * as models from '../net/devices';
 import * as appGuide from './app-guide';
@@ -44,6 +46,7 @@ const WORDS: [string, string][] = [
 const modelIn = (text: string) => { const t = ` ${text.toLowerCase().replace(/lighting (desk|board|console)/g, 'desk')} `; for (const id of Object.keys(models.DEVICES)) if (t.includes(` ${id} `)) return id; const w = WORDS.find(([word]) => new RegExp(`\\b${word}\\b`).test(t)); return w ? w[1] : null; };
 const ADDRESS = /\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?::(\d{1,5}))?\b/;
 const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+const plural = (secs: number) => `${secs} second${secs === 1 ? '' : 's'}`;
 const unquote = (s: unknown) => String(s || '').trim().replace(/^["“'‘]+|["”'’.?!]+$/g, '').trim();
 
 const LIST = [
@@ -56,7 +59,9 @@ const LIST = [
   '• “why is Lantern not answering?”',
   '• “write firmware for Lantern”',
   '• “hand the show over”',
-  '• “renumber Main in tens”',
+  '• “renumber Main in tens”, “number the cues 1, 2, 3”',
+  '• “every sound fades out over 3 s”, “set every sound to -6 dB”',
+  '• “make cues from script.md” (a cue at each “@cue 12 Thunder” mark that has none)',
   '• “set cue 2 level to -8”, “rename cue 3 to Thunder”, “fade out cue 1 over 6”',
   '• “where is Panic?”, “what is the key for Save?”, “how do I change a cue’s colour?”',
   'For anything else, choose a model in Settings ▸ Assistant.',
@@ -98,11 +103,61 @@ function helperProvider(): Provider {
         return call('show_in_app', { target: hit.at, say: local(keyed && hit.keys.length === 1 ? `${hit.place.place.label}: ${hit.keys[0].keys}` : hit.place.place.label) }, (said, failed) => say(failed ? words : `${words}\nIt is ringed on the screen now.`));
       }
     }
+    // ── the script: a cue at each of its marks that has none ──
+    const said = /["“]([^"”]+\.(?:md|txt|fountain))["”]|([\w().-]+\.(?:md|txt|fountain))\b/i.exec(text), named = said ? [said[0], said[1] || said[2]] : null;
+    if (/\b(make|add|create|put|cue)\b/i.test(text) && (named || /\b(script|marks?)\b/i.test(text)) && /\b(cues?|marks?)\b/i.test(text) && !/\b(sounds?|folder)\b/i.test(text)) {
+      if (!document || !document.showDir) return say('This show is not in a folder yet. Save it into the folder its script is in, then ask again.');
+      const listing = quickListing(document.showDir, doc);
+      const texts = listing.filter((e) => e.kind === 'text' && !/^props\//.test(e.path) && !/^(AGENTS|CLAUDE)\.md$/.test(e.path));
+      const want = named ? named[1].trim() : '';
+      const file = want ? (texts.find((e) => e.path.toLowerCase() === want.toLowerCase()) || texts.find((e) => e.path.toLowerCase().endsWith(`/${want.toLowerCase()}`)) || { path: want }).path
+        : (doc.settings.rig && doc.settings.rig.script) || (texts.filter((e) => /script/i.test(e.path)).length === 1 ? texts.find((e) => /script/i.test(e.path))!.path : texts.length === 1 ? texts[0].path : '');
+      if (!file) return say(texts.length ? `Which file is the script? Say “make cues from ${texts[0].path}”, or name it in Settings ▸ Show ▸ Script.` : 'There is no text file in the show folder to read. Put the script in it, with a line “@cue 12 Thunder” where each cue is called.');
+      return call('read_file', { path: file }, (_read, failed) => {
+        if (failed) return say(`I could not read ${file}: ${_read}`);
+        const plan = starters.scriptPlan(doc, document.showDir, file, listing);
+        if (!plan.ok) return say(`I could not read ${file}: ${plan.why}`);
+        const adds = plan.ops.filter((o) => o.op === 'cue.add').length;
+        if (!plan.marks) return say(`${file} has no marks. A mark is a line “@cue 12 Thunder” (in a Markdown file it can be a comment, <!-- @cue 12 Thunder -->) where cue 12 is called.`);
+        if (!adds) return plan.ops.length ? propose(`${file} is the show’s script`, plan.ops, `Every one of its ${plan.marks} marks already has a cue. Accept, and ${file} is the show’s script: the Rig page says when a mark has no cue.`) : say(`Every one of the ${plan.marks} marks in ${file} already has a cue.`);
+        const what = [plan.sounds && `${plan.sounds === 1 ? 'one is an Audio cue' : `${plan.sounds} are Audio cues`} of the sound with its name`, plan.memos && `${plan.memos === 1 ? 'one is a Memo' : `${plan.memos} are Memos`}: no sound is called by ${plan.memos === 1 ? 'its' : 'their'} name, so make ${plan.memos === 1 ? 'it' : 'each'} what it should be`].filter(Boolean).join('; ');
+        return propose(`Cues for ${adds === plan.marks ? `the ${plan.marks} marks` : `${adds} of the ${plan.marks} marks`} in ${file}`, plan.ops,
+          `${adds === 1 ? 'A cue' : `${adds} cues`} at the marks with none, numbered and named as the marks are, the line each is called on in its notes: ${what}.${plan.ops[0].op === 'show.set' ? ` And ${file} becomes the show’s script, so the Rig page says when a mark has no cue.` : ''} Accept to add them.`);
+      });
+    }
+
+    // ── the whole show at once: a few edits people ask for, as proposals ──
+    const sounds = () => { const out: Cue[] = []; show.walk(doc, (c) => { if (c.type === 'audio') out.push(c); }); return out; };
+    const every = /\b(every|all|each)\b.*\b(sounds?|audio( cues?)?|tracks?|songs?)\b/i.test(text);
+    if (every && /\bfade[sd]?[ -]?out\b|\bfade\b.*\bout\b/i.test(text) && (m = /(\d+(?:\.\d+)?)\s*(?:-\s*)?(?:s\b|secs?\b|seconds?\b)/i.exec(text) || /\bover\s+(\d+(?:\.\d+)?)/i.exec(text))) {
+      const all = sounds(), secs = Number(m[1]);
+      if (!all.length) return say('The show has no Audio cues yet.');
+      if (!(secs > 0 && secs <= 600)) return say('Say how long, in seconds: “every sound fades out over 3 s”.');
+      return propose(`Every sound fades out over ${secs} s`, all.map((c): Op => ({ op: 'cue.set', id: c.id, props: { fadeOut: secs } })),
+        `${all.length === 1 ? 'The one Audio cue fades' : `All ${all.length} Audio cues fade`} to silence over ${plural(secs)} at the end of the stretch ${all.length === 1 ? 'it plays' : 'each plays'} (its Fade out, on its Audio tab). A loop fades only when it is stopped.`);
+    }
+    if (every && (m = /\b(?:to|at)\s+(-?\d+(?:\.\d+)?)\s*(?:db\b)?/i.exec(text)) && /\b(set|put|make|turn|level|volume|db)\b/i.test(text)) {
+      const all = sounds(), db = Number(m[1]);
+      if (!all.length) return say('The show has no Audio cues yet.');
+      if (!(db >= -60 && db <= 12)) return say('A level is between −60 and +12 dB: “set every sound to -6 dB”.');
+      return propose(`Every sound at ${db} dB`, all.map((c): Op => ({ op: 'cue.set', id: c.id, props: { gainDb: db } })), `${all.length === 1 ? 'The one Audio cue is' : `All ${all.length} Audio cues are`} set to ${db} dB on its Level. Fades and Mix cues that move them are as they were.`);
+    }
+    if ((m = /\b(?:re)?number\b(?:\s+(?:the\s+)?(.+?))?\s+(?:1\s*,\s*2\s*,\s*3|in ones|from (?:1|one))\b/i.exec(text))) {
+      const want = unquote(m[1] || '').toLowerCase().replace(/^the\s+/, '').replace(/\s+list$/, '');
+      const playing = ctx.engine && ctx.engine.playhead ? doc.lists.find((l) => l.cues.some((c) => c.id === ctx.engine!.playhead)) : null;
+      const l = doc.lists.find((x) => x.name.toLowerCase() === want) || (!want || /^(cues?|it|this|everything|all|all the cues|every cue|the show)$/.test(want) ? (doc.lists.length === 1 ? doc.lists[0] : playing || doc.lists[0]) : null);
+      if (!l) return say(`Which list? The show has: ${doc.lists.map((x) => x.name).join(', ')}.`);
+      const top = l.cues.filter((c) => c.type !== 'section');
+      if (!top.length) return say(`${l.name} has no cues to number.`);
+      return propose(`Number ${l.name} 1, 2, 3…`, [{ op: 'cue.renumber', ids: top.map((c) => c.id), start: 1, step: 1 }], `The ${top.length} top-level cues of ${l.name} become 1, 2, 3…; cues inside groups keep theirs.`);
+    }
+
     if (/\bcues?\b.*\b(from|for|out of)\b.*\b(sounds?|folder|files?|tracks?|music)\b/i.test(text) && !/\bsends?\b/i.test(text)) {
       if (!document || !document.showDir) return say('This show is not in a folder yet. Choose File ▸ Start from a Folder… first.');
       return call('list_folder', {}, (_listing, failed) => {
         if (failed) return say(`I could not look at the folder: ${_listing}`);
-        const plan = starters.folderPlan(quickListing(document.showDir!, doc), { from: starters.nextNumber(doc) });
+        const bus = templates.templateFor(doc, 'audio').bus;
+        const plan = starters.folderPlan(quickListing(document.showDir!, doc), { from: starters.nextNumber(doc), ...(typeof bus === 'string' ? { bus } : {}) });
         if (!plan.count) return say(starters.said(plan));
         return propose(`Cues for the ${plan.count} sound${plan.count === 1 ? '' : 's'} in the folder`, plan.ops, `${starters.said(plan)} Accept to add them.`);
       });
@@ -115,9 +170,14 @@ function helperProvider(): Provider {
       const words = unquote(m[1]).replace(/^(the|a|an)\s+/i, '').split(/\s+/);
       const cmd = (d.commands || []).find((c) => c.id === words[0].toLowerCase() || c.label.toLowerCase() === unquote(m![1]).toLowerCase()) || (d.commands || []).find((c) => c.label.toLowerCase().startsWith(words[0].toLowerCase()));
       if (!cmd) return say(`${d.name} has no command “${unquote(m[1])}”. It has: ${(d.commands || []).map((c) => c.label).join(', ') || 'none yet'}.`);
-      // words after the command's name are its values, in the order of its parameters ("effect breathe")
+      // words after the command's name are its values, in the order of its parameters ("effect breathe"); a name of
+      // several words ("Fire cue") is all name, and a value not given is the parameter's own default
+      const label = cmd.label.toLowerCase().split(/\s+/);
+      let named = 1;
+      if (words[0].toLowerCase() === label[0]) while (named < label.length && named < words.length && words[named].toLowerCase() === label[named]) named++;
+      const values = words.slice(named);
       const args: Record<string, string | number> = {};
-      (cmd.params || []).forEach((p, i) => { const v = words[i + 1]; if (v !== undefined) args[p.key] = p.kind === 'number' && Number.isFinite(Number(v)) ? Number(v) : v; });
+      (cmd.params || []).forEach((p, i) => { const v = values[i]; if (v !== undefined) args[p.key] = p.kind === 'number' && Number.isFinite(Number(v)) ? Number(v) : v; });
       const engine = ctx.engine, at = engine && engine.playhead && show.index(doc).byId.get(engine.playhead);
       return call('read_show', { device: d.id }, () => {
         const made = rigDevices.compose(d, cmd.id, args);

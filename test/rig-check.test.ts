@@ -52,6 +52,9 @@ test('sound: the output away, a bus with no outputs, files missing, a microphone
   says(one(audio, { audio: { device: 'the interface', ok: false } }, 'sound.output'), 'problem', 'the output has failed');
   says(one(audio, {}, 'sound.output'), 'unknown');
   assert.equal(one([], { audio: { device: 'x', ok: true } }, 'sound.output'), undefined, 'no cue makes a sound: no row');
+  const down: Op[] = [...audio, { op: 'show.set', path: 'settings.audio.masterDb', value: -60 }];
+  says(one(down, { audio: { device: 'x', ok: true, outputs: 2 } }, 'sound.master'), 'problem', 'the Master is at −∞: nothing is heard');
+  assert.equal(one(audio, { audio: { device: 'x', ok: true, outputs: 2 } }, 'sound.master'), undefined, 'the Master up: no row');
   const far: Op[] = [...audio, { op: 'show.set', path: 'settings.audio.buses.music.out', value: 5 }];
   says(one(far, { audio: { device: 'x', ok: true, outputs: 2 } }, 'sound.buses'), 'problem', 'Music (outputs 5–6) cannot be heard: this device has 2 outputs');
   says(one(far, { audio: { device: 'x', ok: true, outputs: 8 } }, 'sound.buses'), 'ready', '8 outputs');
@@ -66,6 +69,10 @@ test('sound: the output away, a bus with no outputs, files missing, a microphone
   says(one(mic, { audio: { device: 'x', ok: true, inputs: ['Podium mic'] } }, 'sound.mic'), 'ready', 'Podium mic');
   says(one(mic, { audio: { device: 'x', ok: true, inputs: [] } }, 'sound.mic'), 'problem', 'this computer has no audio input');
   says(one(mic, { audio: { device: 'x', ok: true, inputs: null } }, 'sound.mic'), 'unknown');
+  // a Mic cue waiting, disarmed, for its input (as one imported from QLab comes in) is not "there"; one chosen on the default is
+  const waiting: Op[] = [{ op: 'cue.add', cue: { type: 'mic', number: '22', armed: false } }];
+  says(one(waiting, { audio: { device: 'x', ok: true, inputs: ['Built-in'] } }, 'sound.mic'), 'look', 'no input chosen for Mic cue 22: it is disarmed until one is');
+  says(one([{ op: 'cue.add', cue: { type: 'mic', number: '22' } }], { audio: { device: 'x', ok: true, inputs: ['Built-in'] } }, 'sound.mic'), 'ready', 'this computer’s default input');
 });
 
 test('picture and lights: the stage not open, its display gone; DMX failing, or held back', () => {
@@ -210,4 +217,20 @@ test('from a folder alone (ec check): the rows a folder can answer, and nothing 
   const dirty = by(check.items(b.doc, check.folderFacts(dir, b.doc)))['show.saved'];
   assert.deepEqual([dirty.state, dirty.actions], ['look', []]);
   assert.deepEqual(check.folderFacts(null, b.doc).saved, { untitled: true, dirty: false, changes: 0 });
+});
+
+test('going into Show mode says what on the Rig is not ready, problems first; unsaved changes and the checklist are left out', () => {
+  const row = (id: string, state: string, label: string, text = '', group = 'equipment') => ({ id, group, groupLabel: '', label, state, text, fix: '', needed: true, actions: [] });
+  assert.equal(check.showModeLine([row('show.saved', 'look', 'The show is saved', '2 unsaved changes', 'show'), row('check.a', 'look', 'Batteries in the mics', '', 'before'), row('sound.output', 'ready', 'Sound goes to x')]), '');
+  assert.equal(check.showModeLine([row('module.x', 'look', 'OSC control', 'off'), row('device.eos', 'problem', 'ETC Eos', 'not answering')]),
+    'Show mode. Not ready on the Rig: ETC Eos (not answering) and OSC control (off).');
+  assert.equal(check.showModeLine(['a', 'b', 'c', 'd', 'e'].map((k) => row(`device.${k}`, 'problem', k.toUpperCase()))), 'Show mode. Not ready on the Rig: A, B, C and 2 more.');
+});
+
+test('the cue count leaves the headings out, as the status bar does', () => {
+  says(one([{ op: 'cue.add', cue: { type: 'section', name: 'Act one' } }, { op: 'cue.add', cue: { type: 'memo' } }, { op: 'cue.add', cue: { type: 'section', name: 'Act two' } }, { op: 'cue.add', cue: { type: 'memo' } }], {}, 'show.cues'), 'ready', '2 cues');
+});
+
+test('a flagged cue runs, but the Rig says it is there to look at', () => {
+  says(one([{ op: 'cue.add', cue: { type: 'memo', name: 'From QLab', flagged: true } }, { op: 'cue.add', cue: { type: 'memo' } }], {}, 'show.cues'), 'look', '2 cues · 1 flagged to look at');
 });

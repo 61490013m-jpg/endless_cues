@@ -6,7 +6,7 @@ import type { State, Info } from './lib.js';
 
 type Say = (text: string, bad?: boolean) => void;
 /** One line of a diff (core/show/diff.ts): a cue, a list, a device or a setting, and what changed of it. */
-export interface Change { kind: string; label?: string; path?: string | null; from?: unknown; to?: unknown; count?: number; text?: string; fields?: { label: string; from: unknown; to: unknown }[];
+export interface Change { kind: string; label?: string; path?: string | null; from?: unknown; to?: unknown; count?: number; /** a device's description, or a setting's change in a sentence */ text?: string; fields?: { label: string; from: unknown; to: unknown }[];
   /** A proposal's change (take.ts `views`): its key, whether it can be answered alone, the keys that come with it. */
   key?: string; alone?: boolean; with?: string[] }
 /** A file a proposal would write into the show folder. */
@@ -27,8 +27,8 @@ const SIGN: Record<string, string> = { added: '+', removed: '−', changed: '~',
 const rich = (text: string, slots: Record<string, unknown>) => text.split(/(\{\w+\})/).map((p) => { const k = /^\{(\w+)\}$/.exec(p); return k && k[1] in slots ? slots[k[1]] : p; });
 const isDevice = (c: Change) => String(c.kind).startsWith('device-');
 
-/** What a change is called in a sentence: its cue's label, or its setting's path. */
-export const changeName = (c: Change) => (c.kind === 'setting' ? String(c.path || '').replace(/^settings\./, '') : c.label || t('the change'));
+/** What a change is called in a sentence: its cue's label, or its setting's name. */
+export const changeName = (c: Change) => c.label || t('the change');
 /** A proposal's change answered on its own (the rest keeps waiting): what was taken with it, said, and any refusal. */
 export async function answerChange(p: { id: string; changes: Change[] }, c: Change, yes: boolean, say: Say) {
   const r = await cmd({ op: yes ? 'accept' : 'reject', id: p.id, keys: [c.key || ''] });
@@ -46,7 +46,7 @@ export function Changes({ changes, act, locked }: { changes: Change[]; act?: (c:
   return changes.map((c) => html`<div class=${cx('change', c.kind.replace('list-', '').replace('device-', ''))} data-change=${c.key || null}>
     <span class="sign">${SIGN[c.kind] || '~'}</span>
     <div class="what">
-      ${c.kind === 'setting' ? html`<span class="mono">${c.path}</span>` : html`<b>${c.label}</b>`}
+      <b>${c.label}</b>
       ${c.kind === 'added' ? html` <span class="dim">${c.count ? tn(c.count, 'added with {n} cue inside', 'added with {n} cues inside') : t('added')}</span>` : null}
       ${c.kind === 'removed' ? html` <span class="dim">${c.count ? t('removed (and {n} inside)', { n: c.count }) : t('removed')}</span>` : null}
       ${c.kind === 'moved' ? html` <span class="dim">${t('moved {where}', { where: String(c.to) })}</span>` : null}
@@ -55,7 +55,7 @@ export function Changes({ changes, act, locked }: { changes: Change[]; act?: (c:
       ${c.kind === 'list-renamed' ? html` <span class="dim">${t('list renamed from {name}', { name: String(c.from) })}</span>` : null}
       ${c.kind === 'device-added' ? html` <span class="dim">· ${c.text || t('device added')}</span>` : null}
       ${c.kind === 'device-removed' ? html` <span class="dim">· ${c.text ? t('device removed ({what})', { what: c.text }) : t('device removed')}</span>` : null}
-      ${c.kind === 'setting' ? html`<div class="f"><del>${c.from}</del> → <ins>${c.to}</ins></div>` : null}
+      ${c.kind === 'setting' ? (c.from || c.to ? html`<div class="f"><del>${c.from}</del> → <ins>${c.to}</ins></div>` : c.text ? html` <span class="dim">${c.text}</span>` : null) : null}
       ${(c.fields || []).map((f) => html`<div class="f">${t(f.label)}: <del>${f.from}</del> → <ins>${f.to}</ins></div>`)}
     </div>
     ${act && c.key && c.alone ? html`<span class="acts">
@@ -122,6 +122,18 @@ const SUGGESTIONS = ['Fade out cue 1 over 6', 'Set cue 3 level to -6', 'Add a me
 /** "1 December", from the ISO time a month ends. */
 const dayWords = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(language() === 'en' || language() === 'en-XA' ? 'en-GB' : language(), { day: 'numeric', month: 'long', timeZone: 'UTC' }); };
 
+/** The built-in helper's list of what it knows: each “phrase” on a line of its own (• “…”, “…”) is a button that asks
+ *  it, so the person can try one; words in brackets after them are said, not asked. Any other line is as written. */
+function examples(text: string, ask: (q: string) => void, busy: boolean) {
+  return String(text || '').split('\n').map((line, i) => {
+    const m = /^•\s+(.*)$/.exec(line);
+    const head = m ? m[1].split(' (')[0] : '', rest = m ? m[1].slice(head.length) : '';
+    const qs = m ? [...head.matchAll(/“([^”]+)”/g)].map((x) => x[1]) : [];
+    if (!qs.length) return html`${i ? '\n' : ''}${line}`;
+    return html`${i ? '\n' : ''}<span class="ask-examples">${qs.map((q) => html`<button class="btn small ask-example" data-ask-example disabled=${busy} onClick=${() => ask(q)}>${q}</button>`)}${rest ? html`<span class="dim">${rest.trim()}</span>` : null}</span>`;
+  });
+}
+
 const setupOf = (first: First | null) => (first && first.setup && Array.isArray(first.setup.rows) ? first.setup : null);
 
 export function AssistantDrawer({ s, info, close, openSettings, say, refreshInfo }: { s: State; info: Info; close: () => void; openSettings: (section: string) => void; say: Say; refreshInfo?: () => unknown }) {
@@ -152,6 +164,10 @@ export function AssistantDrawer({ s, info, close, openSettings, say, refreshInfo
   const setup = !a.available ? setupOf(first) : null;
   // someone was chosen and cannot answer: one line saying why, never a screen that sits unchanged
   const whyNot = !a.available && a.chosen && a.chosen !== 'off' ? a.missing || t('That one cannot answer yet.') : '';
+  // what is missing, with the way to it right there: the account's Sign in, or Settings ▸ Assistant for a key or an address
+  const whyNotRow = html`<div class="problem warning whynot"><span data-whynot>${whyNot}</span>
+    ${a.chosen === 'cloud' ? html` <button class="btn small" data-whynot-signin disabled=${!!(a.cloud && a.cloud.step === 'starting')} onClick=${() => ec.app({ op: 'cloud-sign-in' })}>${t('Sign in')}</button>`
+      : html` <button class="btn small ghost" data-whynot-settings onClick=${() => openSettings('assistant')}>${t('Settings ▸ Assistant')}</button>`}</div>`;
   const talked = (a.transcript || []).length > 0;
   const face = qirxState(s).state;
   const asks = first ? (first.asks || []).filter((k) => a.available || k.offline).slice(0, 4) : [];
@@ -171,18 +187,18 @@ export function AssistantDrawer({ s, info, close, openSettings, say, refreshInfo
           ${asks.length ? html`<div class="asks">${asks.map((k) => html`<button class="btn ask" key=${k.label} data-ask disabled=${a.busy} onClick=${() => press(k)}>${k.label}</button>`)}</div>` : null}
           ${first.next && first.next.label ? (first.next.text && a.available ? html`<button class="fnext link" disabled=${a.busy} onClick=${() => press(first.next!)}>${first.next.label}</button>` : html`<div class="fnext">${first.next.label}</div>`) : null}
           ${setup ? html`<div class="who" data-who>
-            ${whyNot ? html`<div class="problem warning whynot" data-whynot>${whyNot}</div>` : null}
+            ${whyNot ? whyNotRow : null}
             <div class="wh">${setup.title || t('Who should answer?')}</div>
             ${setup.rows.map((r) => html`<button key=${r.id} data-provider=${r.id} onClick=${() => choose(r)}><b>${r.label}</b><span>${r.says}</span></button>`)}
             ${setup.foot ? html`<div class="dim wf">${setup.foot}</div>` : null}</div>` : null}
         </div>` : null}
       ${!setup && !a.available ? html`<div class="first" data-off>
           <div class="fline">${t('The assistant is off.')}</div>
-          ${whyNot ? html`<div class="problem warning whynot" data-whynot>${whyNot}</div>` : null}
+          ${whyNot ? whyNotRow : null}
           <div class="asks"><button class="btn ask" onClick=${() => openSettings('assistant')}>${t('Choose who answers')}</button></div></div>` : null}
       ${!first && a.available && !talked ? html`<div class="first"><div class="fline">${t('Ask for a change.')}</div></div>` : null}
       ${(a.transcript || []).map((m) => html`${m.steps && m.steps.length ? html`<details class="steps"><summary>${tn(m.steps.length, '{n} step', '{n} steps')}</summary>${m.steps.map((x) => html`<div>· ${x}</div>`)}</details>` : null}
-        ${m.role === 'assistant' ? html`<div class="said"><${Qirx} size=${18} state=${locked ? 'asleep' : 'awake'} /><div class=${cx('msg', m.role, m.error && 'error')}>${m.text}</div></div>` : html`<div class=${cx('msg', m.role, m.error && 'error')}>${m.text}</div>`}
+        ${m.role === 'assistant' ? html`<div class="said"><${Qirx} size=${18} state=${locked ? 'asleep' : 'awake'} /><div class=${cx('msg', m.role, m.error && 'error')}>${a.provider === 'demo' && !locked ? examples(m.text, send, !!a.busy) : m.text}</div></div>` : html`<div class=${cx('msg', m.role, m.error && 'error')}>${m.text}</div>`}
         ${m.points && m.points.length && !locked ? html`<div class="msg-points">${m.points.map((p) => html`<button class="btn ghost small" data-show-me=${p.target}
           onClick=${() => cmd({ op: 'point', target: p.target, say: p.say, cue: p.cue })} title=${t('Point at it again')}>${m.points!.length > 1 ? t('Show me: {what}', { what: p.say || p.target }) : t('Show me')}</button>`)}</div>` : null}
         ${m.applied ? html`<div class="steps applied">${t('Applied. {key} undoes it.', { key: keys('⌘Z') })}</div>` : null}`)}
@@ -241,7 +257,7 @@ export function VersionsDrawer({ s, close, saveVersion, say }: { s: State; close
         <div class="va"><input type="text" placeholder=${t('Note (optional)')} value=${note} onInput=${(e: Event) => setNote((e.target as HTMLInputElement).value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter') { saveVersion(note); setNote(''); } }} />
           <button class="btn standby" onClick=${() => { saveVersion(note); setNote(''); }}>${t('Save')}</button></div></div>` : null}
       ${versions.map((v, i) => html`<div class=${cx('version', i === 0 && !s.show.dirty && 'cur')} key=${v.id}>
-        <div class="vt"><span class="id">${v.id}</span><span class=${cx('badge', v.author === 'assistant' && 'ai')}>${v.author === 'assistant' ? `✦ ${t('assistant')}` : v.author === 'you' ? t('you') : v.author}</span>
+        <div class="vt"><span class="id">${v.id}</span><span class=${cx('badge', v.author === 'assistant' && 'ai')}>${v.author === 'assistant' ? `✦ ${t('assistant')}` : v.author === 'you' ? t('you') : v.author === 'outside' ? t('from outside') : v.author}</span>
           ${i === 0 && !s.show.dirty ? html`<span class="badge">${t('current')}</span>` : null}<span class="when">${relTime(v.at)}</span></div>
         <div class="note">${v.note || t('(no note)')}</div>
         <div class="va"><span class="dim meta">${tn(v.cues, '{n} cue', '{n} cues')}</span><span class="grow"></span>

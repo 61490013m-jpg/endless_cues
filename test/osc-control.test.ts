@@ -158,7 +158,7 @@ test('OSC control: running, paused, loaded and elapsed follow the engine', () =>
   // Load to Time is the cue standing by's
   assert.equal(r.say('/cue/playhead/loadAt 3.5').ret, 'done');
   assert.equal(r.ask('/cue/1/isLoaded'), true);
-  assert.deepEqual(host.cmds.at(-1), { op: 'load', secs: 3.5, from: 'osc' });
+  assert.deepEqual(host.cmds.at(-1), { op: 'load', secs: 3.5, from: 'osc', sender: '10.0.0.9:5000' });
   r.say('/cue/selected/loadAt 0 1 2');
   assert.equal(host.cmds.at(-1)!.secs, 62, 'hours, minutes, seconds');
   const other = r.say('/cue/2/loadAt 3');
@@ -172,7 +172,7 @@ test('OSC control: a property is written with a cue.set edit, and Show mode refu
   const s = aShow(), host = fakeHost(s.doc), r = remote(host);
   const cue = (ref: string) => show.index(host.doc).byId.get(s.id(ref))!;
   assert.equal(r.say('/cue/1/name "Blackout"').ret, 'done');
-  assert.deepEqual(host.cmds.at(-1), { op: 'edit', ops: [{ op: 'cue.set', id: s.id('a'), props: { name: 'Blackout' } }], label: 'name (OSC)', from: 'osc' });
+  assert.deepEqual(host.cmds.at(-1), { op: 'edit', ops: [{ op: 'cue.set', id: s.id('a'), props: { name: 'Blackout' } }], label: 'name (OSC)', from: 'osc', sender: '10.0.0.9:5000' });
   assert.equal(cue('a').name, 'Blackout');
   r.say('/cue/1/number 1.5');
   assert.equal(cue('a').number, '1.5', 'a float that is a cue number is written as text, not as 1.50000002');
@@ -441,8 +441,9 @@ test('OSC control through the hub, over UDP: a read answered, an update pushed, 
   await say('/playhead/2');
   m.onState(); await sleep(40);
   assert.deepEqual([got.at(-1)!.address, got.at(-1)!.args[0]], [`/update/workspace/${s.doc.id}/cueList/${s.list}/playbackPosition`, s.id('b')]);
-  assert.deepEqual(told, { '/connect': true, '/cue/10/name': true, '/cue/77/name': false, '/workspaces': true, '/updates': true, '/playhead/2': true });
+  assert.deepEqual(told, { '/connect': true, '/cue/10/name': true, '/cue/77/name': 'no cue numbered 77', '/workspaces': true, '/updates': true, '/playhead/2': true });
   assert.equal(hub.monitor().filter((e) => e.dir === 'in').length, 6, 'everything heard is in the monitor');
+  assert.equal(hub.monitor().find((e) => e.text === '/cue/77/name')!.why, 'no cue numbered 77', 'and why it did nothing');
   m.stop(); hub.close(); sock.close();
 });
 

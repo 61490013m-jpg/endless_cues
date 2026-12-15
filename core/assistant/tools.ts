@@ -743,7 +743,7 @@ function rigText(doc: ShowDoc, document: ShowDocument, st: RigStatus | null) {
   const out: string[] = [];
   if (!items.length) out.push('The Rig has nothing to report on this show yet.');
   else {
-    out.push(`The rig: ${sum.text || `${sum.ready} of ${sum.total} ready`}${app && sum.at ? ` (checked ${clock(sum.at)})` : ''}`);
+    out.push(`The rig: ${sum.text || `${sum.ready} of ${sum.total} ready`}${app && sum.at ? ` (as of ${clock(sum.at)})` : ''}`);
     const rows = items.slice().sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state));
     for (const i of rows) out.push(`  ${STATE_WORD[i.state] || i.state}: ${i.label}${i.text ? `: ${i.text}` : ''}${i.fix ? ` → ${i.fix}` : ''}${i.needed === false ? ' (the show goes on without it)' : ''}`);
   }
@@ -965,7 +965,7 @@ function execute(name: string, input: ToolInput, ctx: ToolContext): ToolResult |
         const d = rigDevices.list(current()).find((x) => x.id === want || String(x.name).toLowerCase() === want);
         if (!d) return answer({ content: `No device ${input.device} in the show or your draft: add it first (device.add with model "ec-prop-light" or "ec-prop-switch"). The show has: ${rigDevices.list(current()).map((x) => x.id).join(', ') || 'none'}.`, is_error: true });
         const { device: _d, ...options } = input;
-        const made = kit.files(d, options);
+        const made = kit.files(d, options, rigDevices.list(current()));
         const o = kit.settle(d, options);
         // (the person's secrets.h, once it is there, is theirs: it is left out here, and files.ts would leave it out too)
         const kept = made.filter((f) => /\/secrets\.h$/.test(f.path) && fs.existsSync(path.join(document.showDir!, ...f.path.split('/'))));
@@ -973,9 +973,9 @@ function execute(name: string, input: ToolInput, ctx: ToolContext): ToolResult |
         const r = showFiles.check(document.showDir, [...filesOf(ctx).filter((f) => !staged.some((x) => x.path === f.path)), ...staged]);
         if (!r.ok) return answer({ content: `Refused, nothing staged. ${r.why}`, is_error: true });
         for (const f of staged) (ctx.files as Map<string, string>).set(f.path, f.text);
-        const board = kit.BOARDS[o.board as keyof typeof kit.BOARDS];
+        const board = kit.BOARDS[o.board as keyof typeof kit.BOARDS], pn = kit.propName(d, rigDevices.list(current()));
         return answer({ content: `Staged ${staged.length} files for ${d.name} (${o.sketch === 'light' ? `a light: ${o.count} LEDs, ${o.order}, data on GPIO ${o.pin}` : `a switch: a ${o.output} on GPIO ${o.pin}`}; board ${board.label}${o.address ? `; fixed address ${o.address}` : ''}):\n${staged.map((f) => `  ${f.path}`).join('\n')}${kept.length ? `\n(${kept.map((f) => f.path).join(', ')} is already there and is left as it is: it holds their Wi-Fi password.)` : ''}`
-          + `\nThey are written into the show folder when the person accepts: call propose_changes now.\nThen the person: types the Wi-Fi name and password into props/${d.id}/secrets.h, opens props/${d.id}/${d.id}.ino in the Arduino IDE, chooses the board “${board.name}”, uploads, and presses Look for props on the Rig page (the steps are in props/${d.id}/README.md).\n${kit.STATUS}` });
+          + `\nThey are written into the show folder when the person accepts: call propose_changes now.\nThen the person: types the Wi-Fi name and password into props/${pn}/secrets.h, opens props/${pn}/${pn}.ino in the Arduino IDE, chooses the board “${board.name}” and its port, uploads, and presses Look for props on the Rig page (the steps, and how to find the port, are in props/${pn}/README.md).\n${kit.STATUS}` });
       }
       case 'hand_off': {
         if (!document.showDir) return answer({ content: showFiles.NO_FOLDER, is_error: true });

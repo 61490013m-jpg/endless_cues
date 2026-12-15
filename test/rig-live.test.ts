@@ -302,6 +302,9 @@ test('the rig in the app: a device’s row goes ready when it answers, and a nee
   assert.equal(rig.snapshot().items.find((i) => i.id === 'check.k1')!.state, 'look');
   const checked = await rig.cmd({ op: 'rig-check' }) as { summary: ReturnType<Rig['snapshot']>['summary'] };
   assert.ok(checked.summary.at >= s.summary.at && /ready/.test(checked.summary.text));
+  // the summary's time is when its rows were worked out, from the devices as they were then: never older than a second or so
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.ok(Date.now() - rig.snapshot().summary.at < 200, 'the summary is as of now, not as of the last Check everything');
   // the assistant's door: it can read, and ask, and nothing more
   assert.deepEqual(Object.keys(rig.service).sort(), ['ask', 'locked', 'monitor', 'scan', 'senders', 'status']);
   assert.equal((await rig.service.ask('lantern_a')).answered, true);
@@ -313,9 +316,11 @@ test('the rig in the app: a device’s row goes ready when it answers, and a nee
   // the prop loses its power
   prop.stop();
   assert.ok(await until(() => row().state === 'problem', 6000), JSON.stringify(row()));
-  assert.match(row().text, /^not answering \(last heard/);
-  assert.equal(row().fix, 'Check its power, and that it is on the show’s network.');
-  await sleep(1500);
+  // (on this computer the system says nothing listens on its port any more: that, rather than only "not answering")
+  assert.match(row().text, /^nothing is listening at 127\.0\.0\.1:\d+|^not answering \(last heard/);
+  assert.match(row().fix!, /Check its power|Check its address and port/);
+  // (the row may turn first, on the system's "nothing listening"; the notice comes when the asks have gone unanswered)
+  await until(() => notices.length > 0, 6000); await sleep(1500);
   assert.deepEqual(notices, ['Lantern A has stopped answering'], 'said once');
   assert.equal(rig.snapshot().summary.problems, 1);
   rig.close(); hub.close();
@@ -402,4 +407,30 @@ test('what arrives on the input port from a device’s address is credited to it
   assert.deepEqual(used, ['/go'], 'a device saying it is there runs nothing; anything else it sends is a message like any other');
   assert.deepEqual(hub.monitor().map((e) => [e.text, e.patch]), [['/beacon/alive 1', 'beacon'], ['/go', 'beacon']]);
   from.close(); hub.close();
+});
+
+test('a message on the input port is a device’s only when it surely is: not another program at the same address', async () => {
+  const dgram = require('dgram');
+  const osc = require('../core/net/osc');
+  const free = () => new Promise<number>((resolve) => { const x = dgram.createSocket('udp4'); x.bind(0, '127.0.0.1', () => { const p = x.address().port; x.close(() => resolve(p)); }); });
+  const inputPort = await free();
+  const desk = dgram.createSocket('udp4'), sensor = dgram.createSocket('udp4');
+  await new Promise((resolve) => desk.bind(0, '127.0.0.1', resolve));
+  await new Promise((resolve) => sensor.bind(0, '127.0.0.1', resolve));
+  const hub = createHub();
+  hub.configure({ inputPort, listen: true, devices: [{ id: 'eos', name: 'ETC Eos family', host: '127.0.0.1', port: 8009, protocol: 'udp', alive: { how: 'ask', send: '/eos/ping', reply: '/eos/out/ping', every: 2 }, isDevice: true }] });
+  hub.onMessage(() => true);
+  await sleep(60);
+  sensor.send(osc.encode('/sensor/door', [1]), inputPort, '127.0.0.1');
+  await until(() => hub.monitor().length === 1);
+  desk.send(osc.encode('/eos/out/ping'), inputPort, '127.0.0.1');            // its own answer, from a port of its own
+  desk.send(osc.encode('/eos/out/active/cue/1/12'), inputPort, '127.0.0.1');  // …and then anything from that port is its
+  sensor.send(osc.encode('/sensor/door', [0]), inputPort, '127.0.0.1');
+  assert.ok(await until(() => hub.monitor().length === 4));
+  const rows = hub.monitor().map((e) => [e.text, e.patch, e.who]);
+  assert.deepEqual(rows[0], ['/sensor/door 1', null, `127.0.0.1:${sensor.address().port}`], 'the sensor is shown by its address and port');
+  assert.equal(rows[1][1], 'eos');
+  assert.equal(rows[2][1], 'eos');
+  assert.deepEqual(rows[3], ['/sensor/door 0', null, `127.0.0.1:${sensor.address().port}`]);
+  desk.close(); sensor.close(); hub.close();
 });

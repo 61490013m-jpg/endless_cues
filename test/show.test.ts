@@ -147,10 +147,14 @@ test('document: nothing is kept until save; versions, restore, revert, and a pro
   assert.equal(d.dirty, true, 'a restore is an edit: not kept until saved');
   d.undo();
   assert.equal(d.doc.lists[0].cues.length, 2);
-  // a stale proposal cannot land
+  // a proposal made before the show changed under it lands where the two do not meet, and is refused in words where they do
   const stale = d.propose([{ op: 'cue.set', id: '#1', props: { name: 'x' } }]);
+  d.edit([{ op: 'cue.set', id: '#1', props: { name: 'y' } }]);
+  assert.throws(() => d.accept(stale.id), (err: Error) => err.name === 'OpError' && /has changed since this was proposed/.test(err.message));
+  d.undo();
   d.edit([{ op: 'cue.set', id: '#1', props: { notes: 'changed under it' } }]);
-  assert.throws(() => d.accept(stale.id), /changed since/);
+  d.accept(stale.id);
+  assert.deepEqual([d.doc.lists[0].cues[0].name, d.doc.lists[0].cues[0].notes], ['x', 'changed under it']);
 });
 
 test('unsaved changes survive a crash: they come back, still unsaved', () => {
