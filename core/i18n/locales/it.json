@@ -3643,7 +3643,7 @@
  "“{folder}” is the show now: show.json, its versions and logs are kept in this folder, beside your sounds. Nothing was moved.": "“{folder}” ora è lo spettacolo: show.json, le sue versioni e i log sono conservati in questa cartella, accanto ai tuoi suoni. Non è stato spostato nulla.",
  "{area}: a setting changed": "{area}: un’impostazione è cambiata",
  "{bpm} BPM": "{bpm} BPM",
- "{cue} is disarmed: V plays it only to an audition pair (Settings ▸ Audio). Arm it (D) to fire it.": "{cue} è disarmata: V la riproduce solo su una coppia d’ascolto (Impostazioni ▸ Audio). Armala (D) per lanciarla.",
+ "{cue} is disarmed: V plays it only to an audition pair (Settings ▸ Audio). Arm it (A) to fire it.": "{cue} è disarmata: V la riproduce solo su una coppia d’ascolto (Impostazioni ▸ Audio). Armala (A) per lanciarla.",
  "{device} is not answering": "{device} non risponde",
  "{field} {from} → {to}": "{field} {from} → {to}",
  "{from} to {to}": "da {from} a {to}",

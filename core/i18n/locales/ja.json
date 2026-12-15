@@ -3550,7 +3550,7 @@
  "“{folder}” is the show now: show.json, its versions and logs are kept in this folder, beside your sounds. Nothing was moved.": "「{folder}」がショーフォルダになりました。show.json、バージョン、ログはサウンドと同じフォルダに保存されます。何も移動していません。",
  "{area}: a setting changed": "{area}: 設定を変更",
  "{bpm} BPM": "{bpm} BPM",
- "{cue} is disarmed: V plays it only to an audition pair (Settings ▸ Audio). Arm it (D) to fire it.": "{cue} はアーム解除中です。V では試聴用の出力ペアにだけ送ります (設定 ▸ オーディオ)。実行するには D でアームします。",
+ "{cue} is disarmed: V plays it only to an audition pair (Settings ▸ Audio). Arm it (A) to fire it.": "{cue} はアーム解除中です。V では試聴用の出力ペアにだけ送ります (設定 ▸ オーディオ)。実行するには A でアームします。",
  "{device} is not answering": "{device} が応答しません",
  "{field} {from} → {to}": "{field} {from} → {to}",
  "{from} to {to}": "{from} から {to}",

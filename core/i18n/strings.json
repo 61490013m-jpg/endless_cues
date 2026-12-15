@@ -351,7 +351,7 @@
    "core/timecode/transport.ts"
   ]
  },
- "{cue} is disarmed: V plays it only to an audition pair (Settings ▸ Audio). Arm it (D) to fire it.": {
+ "{cue} is disarmed: V plays it only to an audition pair (Settings ▸ Audio). Arm it (A) to fire it.": {
   "where": [
    "app/main/host.ts"
   ]

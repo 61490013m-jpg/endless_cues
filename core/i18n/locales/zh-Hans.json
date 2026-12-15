@@ -3550,7 +3550,7 @@
  "“{folder}” is the show now: show.json, its versions and logs are kept in this folder, beside your sounds. Nothing was moved.": "“{folder}”现在是演出文件夹：show.json、版本和日志都与音频文件保存在一起。没有移动任何文件。",
  "{area}: a setting changed": "{area}：更改了一项设置",
  "{bpm} BPM": "{bpm} BPM",
- "{cue} is disarmed: V plays it only to an audition pair (Settings ▸ Audio). Arm it (D) to fire it.": "{cue} 已停用：V 只会把它播放到试听输出对（设置 ▸ 音频）。启用它（D）后才能触发。",
+ "{cue} is disarmed: V plays it only to an audition pair (Settings ▸ Audio). Arm it (A) to fire it.": "{cue} 已停用：V 只会把它播放到试听输出对（设置 ▸ 音频）。启用它（A）后才能触发。",
  "{device} is not answering": "{device} 无应答",
  "{field} {from} → {to}": "{field} {from} → {to}",
  "{from} to {to}": "{from} 至 {to}",
