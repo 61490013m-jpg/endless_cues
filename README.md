@@ -6,6 +6,8 @@ It runs on macOS, Windows and Linux, with no account and no internet. It's free 
 
 Downloads and the manual are at [endlesscues.com](https://endlesscues.com).
 
+A five-minute film of it running the show: [on YouTube](https://youtu.be/9aEUukOCVb4).
+
 ![Endless Cues running its demo show: GO and the cue standing by, the cue list, the waveform of what is playing, the inspector, the active cues and the mixer](docs/screenshot.png)
 
 ## What it does
