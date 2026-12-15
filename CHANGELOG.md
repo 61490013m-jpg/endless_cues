@@ -21,6 +21,8 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+
+## 0.3.0-beta.2 · 2026-12-15
 - **The demo show in your language.** File ▸ Open the Demo Show makes it in the app's language: its cue names, notes, list and buses.
 - **Translation fixes**: the Versions drawer no longer runs past its edge in longer languages, and its author, times, changed fields and a new version's note are translated; so are a device's reports on the Rig. The Rig no longer says nothing needs you while a checklist line is still to tick. The QLab import report has its missing space back.
 - **A change made to show.json outside the app is never lost to a save.** Save asks first while one is waiting (bring it in and save, keep mine and save, or cancel), and whatever the file held before a save writes over it is kept in Versions. An outside change, or an agent's, can now be accepted after you changed another cue in the window; where both changed the same thing, it says so in words.
