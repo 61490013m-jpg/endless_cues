@@ -32,6 +32,8 @@ This session has real network ports. Start the stand-in lantern (the line is in 
 7. **ready** Ask whether everything is ready, in the assistant and on the page the app has for it. Then stop the stand-in lantern and find out how long the app takes to tell you, and what it tells you to do.
 8. **firmware** Your second lantern is not built yet: an ESP32 with 30 LEDs on pin 5. Get the firmware for it written into the show folder. Read the steps as someone who has to follow them tonight: is anything missing? Check where your Wi-Fi password is supposed to go, and that the app never asked you for it.
 9. **more** You want the lantern to flicker faster whenever the puppet's hand comes near it (you have a distance sensor). Ask for that, and see what the app says and what it leaves you holding.
+10. **voice** You voice the lighthouse keeper yourself into a head mic. Find out whether the app can take your microphone and make the keeper sound old and far away, and set it up as far as it lets you without a real microphone in your hand.
+11. **explore** Look round the rest of the app the way a maker would. Find one thing you did not know it could do that you would use in the show, and one thing you would never dare touch.
 
 ## What she judges it on
 
@@ -39,3 +41,4 @@ This session has real network ports. Start the stand-in lantern (the line is in 
 - When it guessed, did it say so? When it could not do something, did it say that plainly and tell her where to go next?
 - Could she tell at a glance whether her lanterns and the desk were there?
 - Would she trust the written steps enough to flash a board from them?
+- Does it feel friendly to someone who is not technical, or does it look like it is for engineers?

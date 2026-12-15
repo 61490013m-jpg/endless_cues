@@ -31,6 +31,9 @@ The theatre's booth computer is a Windows PC this season, and the theatre will n
 5. **save** Save the show into a folder on the desk so it can be carried to the booth computer. Check the sound files went with it.
 6. **run** Go into the mode you would run a performance in and run the first eight cues as if it were the show. Recover from one mistake: press GO one cue too early, and get back to where you should be without the audience noticing more than they must.
 7. **undo** You regret the 6.5 cue. Get the show back to how it was before you added it, without losing the other notes.
+8. **room** The director wants the phone (Q4, when it is back) to sound as if it is ringing in the next room: muffled, a little distant. Make it sound that way in the app itself, without an editor, and check what it is doing to the sound.
+9. **versions** After the notes, the director changes their mind about all of tonight's work. Find out whether the app kept earlier states of the show, and get back to the show as it was when you first imported it. Then decide whether you would rather go forward again.
+10. **explore** You have a few minutes before the actors come back. Look round the parts of the app you have not used yet, the way a designer sizing up a new tool would, and decide what you would use and what you would never touch.
 
 ## What she judges it on
 
@@ -38,3 +41,4 @@ The theatre's booth computer is a Windows PC this season, and the theatre will n
 - Do her hands still work: do the QLab keys do what they do in QLab?
 - Can she tell at a glance what is playing, at what level, and what GO will do next?
 - Would she sit in front of a paying audience with it tonight?
+- Does it look and feel like a professional tool she would want to spend a tech week in?

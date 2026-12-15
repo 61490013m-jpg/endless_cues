@@ -53,11 +53,12 @@ Everything a user does is written to `journal.jsonl`. `collect.ts` counts action
 Each user writes `report.md` and `report.json`. The shape is in [`brief.md`](brief.md) and is enforced by `collect.ts`:
 
 - a **verdict**: would this person run their show on it (`yes`, `with-workarounds`, `no`), and why
-- four **ratings**, 1 to 5: learn, speed, clarity, trust
+- five **ratings**, 1 to 5: learn, speed, clarity, trust, look
+- the person's opinions of its **ease of use and design**: first look, easiest, hardest, how it looks, and what they would change first
 - every **task** with its outcome: `done`, `done-with-trouble`, `gave-up`, `not-possible`, `not-tried`
 - **findings**, each one problem: severity (`blocker`, `major`, `minor`, `polish`, `praise`), kind (`bug`, `missing`, `confusing`, `wording`, `slow`), area, what was expected, what happened, pictures, and steps to see it again
 
-`docs/internal/usability/<run>/summary.md` puts them side by side: verdicts and ratings, every task with its outcome and action count, then all findings from worst to least.
+`docs/internal/usability/<run>/summary.md` puts them side by side: verdicts and ratings, each person's opinions of the design, every task with its outcome and action count, then all findings from worst to least.
 
 ## After a run
 

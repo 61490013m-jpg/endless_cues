@@ -24,14 +24,15 @@ test('every person has tasks and a desk', () => {
 
 test('a report is checked against the person it is for', () => {
   const id = people()[0];
-  const good = { person: id, verdict: 'with-workarounds', verdictWhy: 'It would do.', ratings: { learn: 4, speed: 3, clarity: 4, trust: 2 },
+  const good = { person: id, verdict: 'with-workarounds', verdictWhy: 'It would do.', ratings: { learn: 4, speed: 3, clarity: 4, trust: 2, look: 3 },
+    design: { firstImpression: 'A cue list.', easiest: 'GO.', hardest: 'Fades.', looks: 'Calm.', wouldChange: ['Bigger GO.'] },
     tasks: tasksOf(id).map((t) => ({ id: t, outcome: 'done', notes: '' })),
     findings: [{ title: 'GO did nothing', severity: 'major', kind: 'bug', area: 'transport', happened: 'Nothing played.', steps: 'Open the demo. Press GO.' }], rig: [] };
   assert.deepStrictEqual(check(good, id), []);
   const bad = JSON.parse(JSON.stringify(good));
-  bad.verdict = 'maybe'; bad.tasks.pop(); bad.findings[0].severity = 'huge'; delete bad.findings[0].steps; bad.ratings.trust = 9;
+  bad.verdict = 'maybe'; bad.tasks.pop(); bad.findings[0].severity = 'huge'; delete bad.findings[0].steps; bad.ratings.trust = 9; bad.design.looks = ''; bad.design.wouldChange = [];
   const said = check(bad, id).join('\n');
-  for (const word of ['verdict', 'is not in the report', 'severity', 'a bug with no steps', 'ratings.trust']) assert.match(said, new RegExp(word));
+  for (const word of ['verdict', 'is not in the report', 'severity', 'a bug with no steps', 'ratings.trust', 'design.looks', 'design.wouldChange']) assert.match(said, new RegExp(word));
 });
 
 test('the counts come from the journal', () => {

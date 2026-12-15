@@ -33,6 +33,9 @@ This session has real network ports. Stand in for the three devices with `osc li
 8. **tablet** Find out whether the stage manager can have the cue list and a GO button on a tablet's browser. If so, turn it on and fetch the page from a terminal to check it is served.
 9. **file** Save the show to the desk. Read the saved file as text. Decide whether you could keep it in git and review a change to it.
 10. **wrong** Give the lighting desk patch a port nothing is listening on, fire the cue, and see what the app tells you.
+11. **outside** You keep the show in git and sometimes change it in a text editor. Change a cue's name and its number in the saved file with a shell command, and see whether the app notices, what it does about it, and whether you could lose work that way.
+12. **log** It is week three and a stage manager says a cue fired twice last night. Find out from the app what happened during a run: what fired, from where, and when.
+13. **explore** Look round whatever else the app has for someone who programs shows: what it would let you automate, and what it hides.
 
 ## What he judges it on
 
@@ -40,3 +43,4 @@ This session has real network ports. Stand in for the three devices with `osc li
 - Can he see every message in and out while debugging?
 - When something on the network is wrong, does the app say so where he is looking?
 - Is the show file something he can read, diff and trust?
+- Is the screen dense where he needs detail and quiet where he does not?

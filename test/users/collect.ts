@@ -17,7 +17,9 @@ const KIND = ['bug', 'missing', 'confusing', 'wording', 'slow', 'praise'];
 const AREA = ['import', 'cue-list', 'inspector', 'audio', 'mixer', 'transport', 'network', 'files', 'settings', 'show-mode', 'help', 'other'];
 const OUTCOME = ['done', 'done-with-trouble', 'gave-up', 'not-possible', 'not-tried'];
 const VERDICT = ['yes', 'with-workarounds', 'no'];
-const RATINGS = ['learn', 'speed', 'clarity', 'trust'];
+const RATINGS = ['learn', 'speed', 'clarity', 'trust', 'look'];
+/** The person's opinions of the app's ease and design, in their own voice. */
+const DESIGN = ['firstImpression', 'easiest', 'hardest', 'looks'] as const;
 /** What only the hands do: a `look`, a note or a wait is not an action on the app. */
 const ACTIONS = new Set(['click', 'drag', 'scroll', 'type', 'key', 'menu', 'answer', 'choose', 'osc send']);
 
@@ -31,6 +33,7 @@ export interface TaskOutcome { id: string; outcome: string; notes?: string }
 /** A person's report.json. */
 export interface Report {
   person: string; verdict: string; verdictWhy: string; ratings: Record<string, number>;
+  design?: { firstImpression?: string; easiest?: string; hardest?: string; looks?: string; wouldChange?: string[] };
   tasks?: TaskOutcome[]; findings?: Finding[]; rig?: string[];
 }
 /** A line of a journal.jsonl: `task` on a task line, `text` on a note. */
@@ -52,6 +55,8 @@ function check(report: Report | null | undefined, id: string) {
   if (!VERDICT.includes(report.verdict)) bad.push(`verdict "${report.verdict}" is not one of ${VERDICT.join(', ')}`);
   if (!String(report.verdictWhy || '').trim()) bad.push('verdictWhy is empty');
   for (const r of RATINGS) if (!(Number(report.ratings && report.ratings[r]) >= 1 && Number(report.ratings[r]) <= 5)) bad.push(`ratings.${r} is not 1 to 5`);
+  for (const d of DESIGN) if (!String((report.design || {})[d] || '').trim()) bad.push(`design.${d} is empty`);
+  if (!Array.isArray(report.design?.wouldChange) || !report.design!.wouldChange.length) bad.push('design.wouldChange is empty');
   const given = tasksOf(id), seen = (report.tasks || []).map((t) => t.id);
   for (const t of given) if (!seen.includes(t)) bad.push(`task "${t}" is not in the report`);
   for (const t of report.tasks || []) { if (!given.includes(t.id)) bad.push(`task "${t.id}" was not one of theirs`); if (!OUTCOME.includes(t.outcome)) bad.push(`task ${t.id}: outcome "${t.outcome}"`); }
@@ -116,16 +121,24 @@ function collect(run: string) {
   const md = [`# Usability run ${run}`, '',
     'Virtual users, each an agent standing in for a person with a show of their own, using the app through its window (`test/users/README.md`). A virtual user is not a person: read this as a list of things to look at, not as a measure of how usable the app is.', '',
     '## Verdicts', '',
-    '| Person | Would run their show on it | Learn | Speed | Clarity | Trust | Blockers | Major | Minor | Polish | Praise | Actions |',
-    '|---|---|---|---|---|---|---|---|---|---|---|---|'];
+    '| Person | Would run their show on it | Learn | Speed | Clarity | Trust | Look | Blockers | Major | Minor | Polish | Praise | Actions |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|---|'];
   for (const p of people) {
     const all = Object.values(p.count).reduce((s, t) => s + t.actions, 0);
-    if (!p.report) { md.push(`| ${p.id} | no report | | | | | | | | | | ${all} |`); continue; }
+    if (!p.report) { md.push(`| ${p.id} | no report | | | | | | | | | | | ${all} |`); continue; }
     const f = p.report.findings || [], r = p.report.ratings || {};
     md.push(`| [${p.id}](${p.id}.md) | ${p.report.verdict} | ${RATINGS.map((k) => r[k] ?? '').join(' | ')} | ${SEVERITY.map((s) => n(f, s)).join(' | ')} | ${all} |`);
   }
   md.push('');
   for (const p of people) if (p.report) md.push(`**${p.id}:** ${p.report.verdictWhy}`, '');
+  md.push('## Ease of use and design', '');
+  for (const p of people) {
+    const d = p.report && p.report.design;
+    if (!d) continue;
+    md.push(`### ${p.id}`, '', `- First look: ${d.firstImpression || ''}`, `- Easiest: ${d.easiest || ''}`, `- Hardest: ${d.hardest || ''}`, `- How it looks: ${d.looks || ''}`);
+    if ((d.wouldChange || []).length) md.push('- Would change first:', ...d.wouldChange!.map((c, i) => `  ${i + 1}. ${c}`));
+    md.push('');
+  }
   md.push('## Tasks', '', '| Person | Task | Outcome | Actions | Refused | Minutes | Notes |', '|---|---|---|---|---|---|---|');
   for (const p of people) for (const t of (p.report ? p.report.tasks : []) || []) {
     const c: Partial<TaskCount> = p.count[t.id] || {};

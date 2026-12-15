@@ -30,6 +30,9 @@ The company's laptop is a Windows machine. She has been borrowing a Mac for QLab
 7. **rehearse** A dancer asks to take Salt from 0:30. Do it. Then again.
 8. **perform** Lock the show so nothing can be changed by accident, and run the whole evening from house music to bows, checking after each GO that what should be sounding is. (The tracks are short stand-ins. You need not sit through each: once you know it is right, move on in whatever way the app offers.)
 9. **help** Find out, from the app alone, what the keys are for GO, stop everything, and going back one cue.
+10. **speak** The choreographer speaks over Salt for ten seconds at 0:50. Get the music to dip under her voice for those ten seconds and come back, every night, without anyone pressing anything.
+11. **tidy** Before the tour, make the list easy for a relief stage manager to read cold: the pieces grouped or marked so the evening's shape is clear at a glance.
+12. **explore** You have a quiet half hour in the dressing room. Look round the app for anything else that would help you on tour, and anything that frightens you.
 
 ## What she judges it on
 
@@ -37,3 +40,4 @@ The company's laptop is a Windows machine. She has been borrowing a Mac for QLab
 - Does the screen tell her what will happen when she presses GO?
 - Is there anything she could press by accident during a show that would hurt?
 - Are the words on the screen ones she knows?
+- Does it look calm and clear, or busy and technical?

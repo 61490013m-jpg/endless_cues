@@ -31,6 +31,9 @@ The production is buying a second playback computer as a backup and the budget i
 6. **renumber** Renumber the Finale's cues 300, 301, 302…
 7. **levels** The Ballad track is 3 dB too loud against the band. Take it down while it is playing, and make sure that is how it plays tomorrow.
 8. **panic** Something is wrong mid-number. Stop all sound now. Then get back to the top of that number, ready to go again.
+9. **bars** The MD asks for the Opening to hold where it is for a few bars while the scene change runs late, and then go on, on the bar. Find out whether the app knows where the bars are in the click, and do it while the number is playing.
+10. **look** You will run this from a dim pit with the music director in your ear. Make the screen as easy to read at a glance as the app allows, and decide whether you could see what is playing and what is next from a metre away.
+11. **explore** Spend a few minutes on the parts of the app you have not touched. Decide which of them a playback operator would use and which are in the way.
 
 ## What he judges it on
 
@@ -38,3 +41,4 @@ The production is buying a second playback computer as a backup and the budget i
 - Can the click be kept out of the house?
 - How many presses to start from the middle of a number?
 - Does it say plainly what it cannot do, or does he find out during a run?
+- In a dark pit, can he read what matters from where he sits?
