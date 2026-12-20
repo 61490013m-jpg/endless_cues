@@ -148,6 +148,8 @@ export function AssistantDrawer({ s, info, close, openSettings, say, refreshInfo
   const locked = s.mode === 'show';
   const setProvider = async (config: { provider?: string | null }) => { await ec.app({ op: 'assistant-config', config }); if (refreshInfo) await refreshInfo(); await cmd({ op: 'state' }); };
   const send = (q: string = text) => { q = String(q).trim(); if (!q || a.busy || locked) return; setText(''); setHanded(null); cmd({ op: 'ask', text: q }); };
+  // a message's whole text to the clipboard, the way the log's Copy does it
+  const copyMsg = async (text: string) => { const r = await ec.app({ op: 'copy-text', text }); say(r && r.ok ? t('Copied') : t('Could not copy'), !(r && r.ok)); };
   // an ask: most are sent as written; "start from a folder" opens the picker; with no model, one the built-in helper can do switches it on first
   const press = async (k: Ask) => {
     if (k.action === 'start-in-folder') { ec.app({ op: 'start-in-folder' }); return; }
@@ -198,7 +200,7 @@ export function AssistantDrawer({ s, info, close, openSettings, say, refreshInfo
           <div class="asks"><button class="btn ask" onClick=${() => openSettings('assistant')}>${t('Choose who answers')}</button></div></div>` : null}
       ${!first && a.available && !talked ? html`<div class="first"><div class="fline">${t('Ask for a change.')}</div></div>` : null}
       ${(a.transcript || []).map((m) => html`${m.steps && m.steps.length ? html`<details class="steps"><summary>${tn(m.steps.length, '{n} step', '{n} steps')}</summary>${m.steps.map((x) => html`<div>· ${x}</div>`)}</details>` : null}
-        ${m.role === 'assistant' ? html`<div class="said"><${Qirx} size=${18} state=${locked ? 'asleep' : 'awake'} /><div class=${cx('msg', m.role, m.error && 'error')}>${a.provider === 'demo' && !locked ? examples(m.text, send, !!a.busy) : m.text}</div></div>` : html`<div class=${cx('msg', m.role, m.error && 'error')}>${m.text}</div>`}
+        ${m.role === 'assistant' ? html`<div class="said"><${Qirx} size=${18} state=${locked ? 'asleep' : 'awake'} /><div class=${cx('msg', m.role, m.error && 'error')}>${a.provider === 'demo' && !locked ? examples(m.text, send, !!a.busy) : m.text}<button class="btn ghost small msg-copy" title=${t('Copy')} onClick=${() => copyMsg(m.text)}>${t('Copy')}</button></div></div>` : html`<div class=${cx('msg', m.role, m.error && 'error')}>${m.text}<button class="btn ghost small msg-copy" title=${t('Copy')} onClick=${() => copyMsg(m.text)}>${t('Copy')}</button></div>`}
         ${m.points && m.points.length && !locked ? html`<div class="msg-points">${m.points.map((p) => html`<button class="btn ghost small" data-show-me=${p.target}
           onClick=${() => cmd({ op: 'point', target: p.target, say: p.say, cue: p.cue })} title=${t('Point at it again')}>${m.points!.length > 1 ? t('Show me: {what}', { what: p.say || p.target }) : t('Show me')}</button>`)}</div>` : null}
         ${m.applied ? html`<div class="steps applied">${t('Applied. {key} undoes it.', { key: keys('⌘Z') })}</div>` : null}`)}

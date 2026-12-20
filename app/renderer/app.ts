@@ -367,9 +367,12 @@ function App() {
       else if (action === 'info') ec.init().then((i) => { document.documentElement.dataset.theme = i.theme; setInfo(i); });
       else if (action === 'own-list') { const l = ref.current.list; if (l) ec.app({ op: 'own-window', list: l.id, name: l.name }); }
       else if (action === 'edit-cut' || action === 'edit-copy' || action === 'edit-paste') {
-        // in a text box these are the text's; anywhere else, the cues'
+        // in a text box these are the text's; anywhere else, the cues' — except text chosen on the page
+        // (the assistant's words, a log line), which copies as itself wherever the focus happens to sit
         const what = action.slice(5);
-        if (typingIn() || ref.current.settings || ref.current.view !== 'cues' || (what !== 'copy' && ref.current.s.mode === 'show')) ec.app({ op: 'native-edit', what });
+        const chosen = window.getSelection();
+        const textChosen = what === 'copy' && !!chosen && !chosen.isCollapsed && chosen.toString().length > 0;
+        if (typingIn() || textChosen || ref.current.settings || ref.current.view !== 'cues' || (what !== 'copy' && ref.current.s.mode === 'show')) ec.app({ op: 'native-edit', what });
         else if (what === 'paste') ref.current.pasteClip(); else ref.current.copySel(what === 'cut');
       }
       else if (action === 'edit-paste-props') ref.current.openPasteProps();

@@ -5166,6 +5166,11 @@
    "app/renderer/Inspector.ts"
   ]
  },
+ "Copied": {
+  "where": [
+   "app/renderer/Drawers.ts"
+  ]
+ },
  "Copies taken while you work": {
   "where": [
    "app/renderer/Drawers.ts"
@@ -5174,6 +5179,7 @@
  "Copy": {
   "where": [
    "app/main/main.ts",
+   "app/renderer/Drawers.ts",
    "app/renderer/LogView.ts",
    "app/renderer/app.ts",
    "core/ui/keys.ts"
@@ -5214,6 +5220,7 @@
  },
  "Could not copy": {
   "where": [
+   "app/renderer/Drawers.ts",
    "app/renderer/LogView.ts"
   ]
  },

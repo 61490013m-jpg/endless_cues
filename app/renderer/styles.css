@@ -579,12 +579,16 @@ input.bad { border-color: var(--danger); }
 .lx-patch { display: grid; grid-template-columns: 1.1fr 1.5fr 70px 64px 1.2fr 24px; gap: 6px; align-items: center; margin-top: 6px; }
 .lx-patch.head { color: var(--text-2); font-size: var(--fs-s); margin-top: 10px; }
 .lx-patch.group { grid-template-columns: 1fr 2.4fr 24px; }
-.msg { max-width: 92%; padding: 8px 11px; border-radius: 12px; line-height: 1.45; white-space: pre-wrap; user-select: text; font-size: var(--fs-m); }
+.msg { position: relative; max-width: 92%; padding: 8px 11px; border-radius: 12px; line-height: 1.45; white-space: pre-wrap; user-select: text; font-size: var(--fs-m); }
 .msg.user { align-self: flex-end; background: var(--accent-wash); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); border-bottom-right-radius: 4px; }
 .msg.assistant { align-self: flex-start; background: var(--bg-2); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
 .msg .ask-examples { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin: 2px 0; white-space: normal; }
 .msg .ask-example { padding: 1px 8px; text-align: left; white-space: normal; }
 .msg.error { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); color: var(--text-1); }
+/* the Copy button of a message: at the bubble's corner, there when the message is pointed at or the button is taken (never in the way, never in a selection) */
+.msg-copy { position: absolute; right: 5px; bottom: 5px; height: auto; padding: 1px 8px; font-size: var(--fs-s); background: var(--bg-3); border-color: var(--line); color: var(--text-1); opacity: 0; user-select: none; }
+.msg-copy:hover { background: var(--bg-4); color: var(--text-0); }
+.msg:hover .msg-copy, .msg-copy:focus { opacity: 1; }
 .thinking { align-self: flex-start; color: var(--text-2); font-size: var(--fs-m); display: flex; gap: 6px; align-items: center; }
 .thinking i { width: 5px; height: 5px; border-radius: 50%; background: var(--text-2); animation: blink 1.2s infinite; }
 .thinking i:nth-child(2) { animation-delay: .2s; } .thinking i:nth-child(3) { animation-delay: .4s; }
