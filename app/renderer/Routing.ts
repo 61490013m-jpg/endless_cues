@@ -1,7 +1,7 @@
 // Where sound goes, in the window: a cue's own outputs as a small matrix and its eq (the inspector), and the
 // device's outputs, the audition pair and the effects (Settings ▸ Audio). What the fields mean is in
 // core/audio/routing.ts; nothing here holds show state.
-import { html, useState, useEffect, useRef, edit, cx, t, tn } from './lib.js';
+import { html, useState, useEffect, useRef, edit, cx, composing, t, tn } from './lib.js';
 import type { State } from './lib.js';
 import type { Eq, Matrix } from '../../core/show/types';
 
@@ -29,7 +29,7 @@ function Cell({ value, onCommit, title, placeholder = '', width = 40, ...rest }:
   const done = () => { const d = typed.current; type(null); if (d !== null && d !== String(value ?? '')) onCommit(d); };
   return html`<input type="text" class="mono" ...${rest} style=${`width:${width}px`} title=${title} placeholder=${placeholder} value=${draft !== null ? draft : (value ?? '')}
     onInput=${(e: Event) => type((e.target as HTMLInputElement).value)} onBlur=${done}
-    onKeyDown=${(e: KeyboardEvent) => { const box = e.target as HTMLInputElement; if (e.key === 'Enter') { e.preventDefault(); done(); box.blur(); } if (e.key === 'Escape') { type(null); box.blur(); e.stopPropagation(); } }} />`;
+    onKeyDown=${(e: KeyboardEvent) => { const box = e.target as HTMLInputElement; if (e.key === 'Enter' && !composing(e)) { e.preventDefault(); done(); box.blur(); } if (e.key === 'Escape') { type(null); box.blur(); e.stopPropagation(); } }} />`;
 }
 
 /** The outputs' names and trims (settings.audio.outs), by output number. */

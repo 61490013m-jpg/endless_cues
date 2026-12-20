@@ -1,6 +1,6 @@
 // The two drawers: the assistant (a conversation that ends in changes you review) and the show's saved versions.
 import { Monitor } from './Settings.js';
-import { html, useState, useEffect, useRef, ec, cmd, cx, relTime, keys, t, tn, language } from './lib.js';
+import { html, useState, useEffect, useRef, ec, cmd, cx, composing, relTime, keys, t, tn, language } from './lib.js';
 import { Qirx, QirxSign, qirxState } from './Qirx.js';
 import type { State, Info } from './lib.js';
 
@@ -213,7 +213,7 @@ export function AssistantDrawer({ s, info, close, openSettings, say, refreshInfo
       ${monthLine ? html`<div class="problem warning whynot" data-month=${month!.tier}>${monthLine}${month!.tier === 'used_up' ? html` <button class="btn small" onClick=${() => setProvider({ provider: 'demo' })}>${t('Built-in helper')}</button>` : null}</div>` : null}
       ${!first && !talked ? html`<div class="suggest">${SUGGESTIONS.map((q) => html`<button onClick=${() => send(q)}>${q}</button>`)}</div>` : null}
       <textarea placeholder=${locked ? t('Show mode: switch to Edit to make changes') : t('What should change?')} value=${text} disabled=${locked}
-        onInput=${(e: Event) => setText((e.target as HTMLTextAreaElement).value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}></textarea>
+        onInput=${(e: Event) => setText((e.target as HTMLTextAreaElement).value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !composing(e)) { e.preventDefault(); send(); } }}></textarea>
       <div class="row-flex"><span class="grow"></span><button class="btn primary" disabled=${!text.trim() || a.busy || locked} onClick=${() => send()}>${t('Send')}</button></div>
     </div>` : html`<div></div>`}
   </div>`;
@@ -254,7 +254,7 @@ export function VersionsDrawer({ s, close, saveVersion, say }: { s: State; close
       ${!s.show.untitled && s.show.dirty ? html`<div class="version cur"><div class="vt"><span class="id">${t('now')}</span><span class="badge">${t('{n} unsaved', { n: s.show.unsaved.length })}</span><span class="grow"></span>
           <button class="btn ghost small" disabled=${s.mode === 'show'} onClick=${() => cmd({ op: 'revert' })} title=${t('Discard every unsaved change')}>${t('Revert all')}</button></div>
         <div class="vdiff"><${Changes} changes=${s.show.unsaved} /></div>
-        <div class="va"><input type="text" placeholder=${t('Note (optional)')} value=${note} onInput=${(e: Event) => setNote((e.target as HTMLInputElement).value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter') { saveVersion(note); setNote(''); } }} />
+        <div class="va"><input type="text" placeholder=${t('Note (optional)')} value=${note} onInput=${(e: Event) => setNote((e.target as HTMLInputElement).value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !composing(e)) { saveVersion(note); setNote(''); } }} />
           <button class="btn standby" onClick=${() => { saveVersion(note); setNote(''); }}>${t('Save')}</button></div></div>` : null}
       ${versions.map((v, i) => html`<div class=${cx('version', i === 0 && !s.show.dirty && 'cur')} key=${v.id}>
         <div class="vt"><span class="id">${v.id}</span><span class=${cx('badge', v.author === 'assistant' && 'ai')}>${v.author === 'assistant' ? `✦ ${t('assistant')}` : v.author === 'you' ? t('you') : v.author === 'outside' ? t('from outside') : v.author}</span>

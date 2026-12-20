@@ -1,5 +1,5 @@
 // Endless Cues — the window. A view of the show host (app/main/host.ts): it sends commands and draws the state it is pushed.
-import { html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, ec, cmd, edit, setCue, setErrorHandler, clock, cx, typingIn, mod, keys, flatten, sectionsIn, indexCues, parseTime, comboOf, keymapOf, defaultKeyOf, DEFAULT_COMBOS, keysOf, comboLabel, nextNumber, t, tn, inSentence } from './lib.js';
+import { html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, ec, cmd, edit, setCue, setErrorHandler, clock, cx, typingIn, composing, mod, keys, flatten, sectionsIn, indexCues, parseTime, comboOf, keymapOf, defaultKeyOf, DEFAULT_COMBOS, keysOf, comboLabel, nextNumber, t, tn, inSentence } from './lib.js';
 import { CueList, ProposalBar, OutsideBar, NEXT_CONTINUE, HAS_DURATION, listScroll } from './CueList.js';
 import { SectionStrip, foldAll } from './Sections.js';
 import { Inspector } from './Inspector.js';
@@ -109,7 +109,7 @@ function NotesBox({ value, done }: { value: string; done: (v: string | null) => 
   // (focused as it is drawn, as the list's own boxes are: a key pressed before a later focus would go to the list)
   useLayoutEffect(() => { el.current!.focus(); el.current!.select(); }, []);
   return html`<textarea ref=${el} class="notes-edit" rows="2" placeholder=${t('Notes for this cue')} defaultValue=${value}
-    onKeyDown=${(ev: KeyboardEvent) => { ev.stopPropagation(); if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); end((ev.target as HTMLTextAreaElement).value); } if (ev.key === 'Escape') end(null); }}
+    onKeyDown=${(ev: KeyboardEvent) => { ev.stopPropagation(); if (ev.key === 'Enter' && !ev.shiftKey && !composing(ev)) { ev.preventDefault(); end((ev.target as HTMLTextAreaElement).value); } if (ev.key === 'Escape') end(null); }}
     onBlur=${(ev: FocusEvent) => end((ev.target as HTMLTextAreaElement).value)}></textarea>`;
 }
 
@@ -198,7 +198,7 @@ function ToolStrip({ tool, s, sel, rows, close, say, select, byId, reveal }: { t
   // (⌘T on a selected cue moves the playhead first: the time that cue was last loaded to arrives a moment later)
   useEffect(() => { if (tool === 'load' && !e.loaded && e.lastLoad && text === '') { setText(clock(e.lastLoad, 2)); setTimeout(() => input.current && input.current.select(), 20); } }, [e.playhead, e.lastLoad]);
   useEffect(() => { setTimeout(() => input.current && (input.current.focus(), input.current.select()), 20); }, [tool]);
-  const onKey = (ev: KeyboardEvent) => { ev.stopPropagation(); if (ev.key === 'Escape') close(); if (ev.key === 'Enter') run(); };
+  const onKey = (ev: KeyboardEvent) => { ev.stopPropagation(); if (ev.key === 'Escape') close(); if (ev.key === 'Enter' && !composing(ev)) run(); };
   const len = e.headLength || 0;
   const load = (secs: number) => cmd({ op: 'load', secs }).then((r) => { if (r && !r.error) setText(r.loaded ? clock(r.loaded.at, 2) : ''); });
   const run = async () => {
@@ -231,7 +231,7 @@ function ToolStrip({ tool, s, sel, rows, close, say, select, byId, reveal }: { t
       ${e.loaded && html`<button class="btn small" onClick=${() => load(0)}>${t('Clear')}</button>`}
       <button class="btn small primary" onClick=${run}>${t('Load')}</button>`}
     ${tool === 'find' && html`<b>${t('Find')}</b>
-      <input ref=${input} type="text" style="width:260px" placeholder=${t('Name, number, note…')} value=${text} onInput=${(ev: Event) => { setText((ev.target as HTMLInputElement).value); setAt(0); }} onKeyDown=${(ev: KeyboardEvent) => { ev.stopPropagation(); if (ev.key === 'Escape') close(); if (ev.key === 'Enter') { const n = found.length; if (n) { const j = (at + (ev.shiftKey ? n - 1 : 1)) % n; setAt(j); reveal(found[j]); } } }} />
+      <input ref=${input} type="text" style="width:260px" placeholder=${t('Name, number, note…')} value=${text} onInput=${(ev: Event) => { setText((ev.target as HTMLInputElement).value); setAt(0); }} onKeyDown=${(ev: KeyboardEvent) => { ev.stopPropagation(); if (ev.key === 'Escape') close(); if (ev.key === 'Enter' && !composing(ev)) { const n = found.length; if (n) { const j = (at + (ev.shiftKey ? n - 1 : 1)) % n; setAt(j); reveal(found[j]); } } }} />
       <span class="dim">${text.trim() ? (found.length ? t('{at} of {n}', { at: Math.min(at + 1, found.length), n: found.length }) : t('nothing found')) : t('Enter: next · ⇧Enter: previous')}</span><span class="grow"></span>
       <button class="btn small" disabled=${!found.length} onClick=${() => { select(found, { playhead: false }); close(); }}>${found.length ? t('Select all {n}', { n: found.length }) : t('Select all')}</button>`}
     ${tool === 'jump' && html`<b>${t('Jump to cue')}</b>

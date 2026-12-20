@@ -1,6 +1,6 @@
 // The add-cue bar's "+": every cue type the bar does not show, in a short list that narrows as you type (Enter adds
 // the first, ↑ ↓ choose, Esc closes). Typed text finds any type, the ones on the bar too. Each type keeps its ⌘ key.
-import { html, useState, useEffect, useRef, cx, keys, t } from './lib.js';
+import { html, useState, useEffect, useRef, cx, composing, keys, t } from './lib.js';
 import * as Tidy from './tidy.js';
 import type { Info } from './lib.js';
 
@@ -24,7 +24,7 @@ export function AddMore({ info, shown, add }: { info: Info; shown: string[]; add
   const key = (e: KeyboardEvent) => {
     e.stopPropagation();
     if (e.key === 'Escape') { e.preventDefault(); close(); }
-    else if (e.key === 'Enter') { e.preventDefault(); pick(ids[Math.min(at, ids.length - 1)]); }
+    else if (e.key === 'Enter' && !composing(e)) { e.preventDefault(); pick(ids[Math.min(at, ids.length - 1)]); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); setAt((i) => Math.min(ids.length - 1, i + 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((i) => Math.max(0, i - 1)); }
   };

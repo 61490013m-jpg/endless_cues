@@ -1,5 +1,5 @@
 // What is happening now: the waveform of what is playing (with its markers and loop lane), Active Cues, and the mixer.
-import { html, useState, useEffect, useRef, cmd, edit, setCue, clock, db, cx, t, tn } from './lib.js';
+import { html, useState, useEffect, useRef, cmd, edit, setCue, clock, db, cx, composing, t, tn } from './lib.js';
 import * as Lanes from '../../core/audio/lanes.js';
 import { lentTempo } from '../../core/audio/tempo.js';
 import { bpmText, sectionAt, barsOf, barBeatAt, nearestBar, loopFromHere } from './Tempo.js';
@@ -320,7 +320,7 @@ function Knob({ name, value, peak, was, onLive, onCommit, onBack, locked = false
     </div>
     ${typing ? html`<input class="kval-type mono" data-knob-type autofocus value=${shown <= -60 ? '-inf' : String(shown)}
         ref=${(el: HTMLInputElement | null) => { if (el && document.activeElement !== el) { el.focus(); el.select(); } }}
-        onKeyDown=${(e: KeyboardEvent & { currentTarget: HTMLInputElement }) => { e.stopPropagation(); if (e.key === 'Enter') typed(e.currentTarget.value); else if (e.key === 'Escape') typed(null); }}
+        onKeyDown=${(e: KeyboardEvent & { currentTarget: HTMLInputElement }) => { e.stopPropagation(); if (e.key === 'Enter' && !composing(e)) typed(e.currentTarget.value); else if (e.key === 'Escape') typed(null); }}
         onBlur=${(e: FocusEvent & { currentTarget: HTMLInputElement }) => typing && typed(e.currentTarget.value)} />`
       : html`<div class="kval-text" onDblClick=${() => setTyping(true)}>${db(shown, false)}</div>`}
   </div>`;

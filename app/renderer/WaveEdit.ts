@@ -6,7 +6,7 @@
 //
 // Everything that changes the show is one edit through its ops (undo, the unsaved marks); a drag is drawn as it is
 // made and kept when the button is let go. In Show mode it is all drawn and nothing can be moved.
-import { html, useState, useEffect, useRef, cmd, setCue, clock, db, cx, keys, mod, parseTime, t, tn } from './lib.js';
+import { html, useState, useEffect, useRef, cmd, setCue, clock, db, cx, composing, keys, mod, parseTime, t, tn } from './lib.js';
 import * as Lanes from '../../core/audio/lanes.js';
 import { barsOf, sectionsOf } from './Tempo.js';
 import { toPos } from './Sidebar.js';
@@ -470,7 +470,7 @@ export function WaveEdit({ cue, duration, active, pin, onPick, locked = false, t
         onDblClick=${(e: MouseEvent) => { e.stopPropagation(); if (!locked) setNaming(i); }} title=${locked ? `${m.name} · ${clock(m.at, 2)}` : t('{name} · {at}: drag to move, double-click to rename, ⌥-click to remove', { name: m.name, at: clock(m.at, 2) })}>
         ${naming === i ? html`<input class="mname" data-marker-name value=${m.name} ref=${(el: HTMLInputElement | null) => { if (el && !el.dataset.held) { el.dataset.held = '1'; el.focus(); el.select(); } }}
             onPointerDown=${(e: PointerEvent) => e.stopPropagation()} onBlur=${(e: FocusEvent) => { if (naming === i) rename(i, (e.target as HTMLInputElement).value); }}
-            onKeyDown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter') rename(i, (e.target as HTMLInputElement).value); if (e.key === 'Escape') setNaming(-1); }} />`
+            onKeyDown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter' && !composing(e)) rename(i, (e.target as HTMLInputElement).value); if (e.key === 'Escape') setNaming(-1); }} />`
           : html`<span>${m.name}</span>`}</div>` : null))}
       ${markerTip ? html`<div class="mtip mono" style=${`left:${left(markerTip.at)}`}>${clock(markerTip.at, 2)}</div>` : null}
       ${loopTip ? html`<div class="mtip mono" style=${`left:${left(loopTip.start)}`}>${clock(loopTip.start, 2)} – ${clock(loopTip.end, 2)}</div>` : null}
@@ -516,5 +516,5 @@ function PointBox({ value, width, onCommit, ...rest }: { value: string; width: n
   const done = () => { const d = draft; setDraft(null); if (d !== null && d !== value) onCommit(d); };
   return html`<input type="text" class="mono" ...${rest} style=${`width:${width}px`} value=${draft ?? value}
     onInput=${(e: Event) => setDraft((e.target as HTMLInputElement).value)} onBlur=${done}
-    onKeyDown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur(); } if (e.key === 'Escape') { setDraft(null); (e.target as HTMLInputElement).blur(); } }} />`;
+    onKeyDown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter' && !composing(e)) { e.preventDefault(); (e.target as HTMLInputElement).blur(); } if (e.key === 'Escape') { setDraft(null); (e.target as HTMLInputElement).blur(); } }} />`;
 }

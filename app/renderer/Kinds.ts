@@ -1,7 +1,7 @@
 // The kinds of sound, in the window: a bus's kind and what it was offered (Settings ▸ Audio), ducking by kind,
 // and the chooser that shows what newly added sounds were taken for. What a kind means is core/audio/kinds.ts
 // (its table comes in `info.sound`); nothing here holds show state.
-import { html, useState, useEffect, useRef, cmd, edit, setCue, cx, t, tn, inSentence } from './lib.js';
+import { html, useState, useEffect, useRef, cmd, edit, setCue, cx, composing, t, tn, inSentence } from './lib.js';
 import type { State, Info, CueIndex } from './lib.js';
 import type { Bus, Settings } from '../../core/show/types';
 import type { DuckUnder } from '../../core/audio/kinds';
@@ -18,7 +18,7 @@ function Box({ value, onCommit, title, placeholder = '', width = 52, ...rest }: 
   const done = () => { const d = typed.current; type(null); if (d !== null && d !== String(value ?? '')) onCommit(d); };
   return html`<input type="text" class="mono" ...${rest} style=${`width:${width}px`} title=${title} placeholder=${placeholder} value=${draft !== null ? draft : (value ?? '')}
     onInput=${(e: Event) => type((e.target as HTMLInputElement).value)} onBlur=${done}
-    onKeyDown=${(e: KeyboardEvent) => { const box = e.target as HTMLInputElement; if (e.key === 'Enter') { e.preventDefault(); done(); box.blur(); } if (e.key === 'Escape') { type(null); box.blur(); e.stopPropagation(); } }} />`;
+    onKeyDown=${(e: KeyboardEvent) => { const box = e.target as HTMLInputElement; if (e.key === 'Enter' && !composing(e)) { e.preventDefault(); done(); box.blur(); } if (e.key === 'Escape') { type(null); box.blur(); e.stopPropagation(); } }} />`;
 }
 /** How one kind dips under a voice: the show's, or what core/audio/kinds.ts offers. */
 type Under = DuckUnder;

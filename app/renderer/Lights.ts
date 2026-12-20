@@ -3,7 +3,7 @@
 //
 // Colour here means what it means everywhere: green is "sending", yellow is a level a hand has changed and no cue
 // holds yet, red is the blackout. An instrument's colour swatch is the light's own colour: data, not chrome.
-import { html, useState, cmd, edit, cx, keys, t, tn } from './lib.js';
+import { html, useState, cmd, edit, cx, composing, keys, t, tn } from './lib.js';
 import { TextBox } from './Inspector.js';
 import type { State, CueIndex } from './lib.js';
 import type { LightUniverse, LightInstrument, LightGroup } from '../../core/light/patch';
@@ -75,7 +75,7 @@ export function LightsDrawer({ s, sel, byId, close, openSettings, say }: {
       ${!l.instruments.length ? html`<div class="nothing">${t('No lights patched.')}<br/><br/><button class="btn primary" onClick=${() => openSettings('light')}>${t('Patch lights…')}</button></div>` : html`
       <div class="row-flex">
         <input type="text" class="mono grow" data-light-command placeholder="front = 80" value=${text} onInput=${(e: Typed) => setText(e.target.value)}
-          onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); run(); } }} title=${t('A light command, as a Light cue holds. Enter runs it')} />
+          onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !composing(e)) { e.preventDefault(); run(); } }} title=${t('A light command, as a Light cue holds. Enter runs it')} />
         <span class="dim">${t('over')}</span><input type="text" class="mono" style="width:44px" placeholder="0" value=${over} onInput=${(e: Typed) => setOver(e.target.value)} title=${t('Fade time')} /><span class="dim">s</span>
       </div>
       <div class="row-flex lx-actions">

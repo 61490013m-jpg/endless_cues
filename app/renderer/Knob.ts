@@ -1,7 +1,7 @@
 // A round knob, as the mixer's bus levels and the sound-design devices have it. `DialFace` is the drawing alone (the
 // mixer's level knob wraps it in its own dB handling); `ParamKnob` is a whole knob for one setting of a table
 // (core/audio/chain.ts): its name above, the dial, its value and unit below. The arithmetic is dial.ts.
-import { html, useState, useRef, useEffect, cx, t } from './lib.js';
+import { html, useState, useRef, useEffect, cx, composing, t } from './lib.js';
 import { toPos, fromPos, format, parseTyped, scaleOf } from './dial.js';
 import type { DialParam } from './dial.js';
 import type { ComponentChildren } from 'preact';
@@ -116,7 +116,7 @@ export function ParamKnob({ p, value, pending = false, disabled = false, id, onC
     ${typing
       ? html`<input class="pk-input mono" data-knob-input=${id} ref=${(el: HTMLInputElement | null) => { if (el && !el.dataset.held) { el.dataset.held = '1'; el.value = f.text; el.focus(); el.select(); } }}
           onBlur=${(e: FocusEvent) => typed((e.target as HTMLInputElement).value)}
-          onKeyDown=${(e: KeyboardEvent & { target: HTMLInputElement }) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } if (e.key === 'Escape') { e.target.value = f.text; setTyping(false); } }} />`
+          onKeyDown=${(e: KeyboardEvent & { target: HTMLInputElement }) => { e.stopPropagation(); if (e.key === 'Enter' && !composing(e)) { e.preventDefault(); e.target.blur(); } if (e.key === 'Escape') { e.target.value = f.text; setTyping(false); } }} />`
       : html`<div class="pk-val mono" data-knob-value=${id} title=${t('Double-click to type a value')} onDblClick=${() => { if (!disabled) setTyping(true); }}>${f.text}<span class="pk-unit">${f.unit}</span></div>`}
   </div>`;
 }

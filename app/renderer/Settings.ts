@@ -1,7 +1,7 @@
 // Settings: everything that is set once and left, kept out of the operator's way. The show's settings are
 // part of the show file (and so are versioned and undoable); this computer's (the output device, the
 // assistant's sign-in) are not.
-import { html, useState, useEffect, useRef, ec, cmd, edit, cx, keys, KEY_ACTIONS, FIXED_KEYS, comboOf, keysOf, comboLabel, t, tn, language } from './lib.js';
+import { html, useState, useEffect, useRef, ec, cmd, edit, cx, composing, keys, KEY_ACTIONS, FIXED_KEYS, comboOf, keysOf, comboLabel, t, tn, language } from './lib.js';
 import { Qirx, qirxState } from './Qirx.js';
 import { TextBox } from './Inspector.js';
 import { OutputsSettings, EffectsSettings } from './Routing.js';
@@ -275,7 +275,7 @@ export function Monitor({ s, tall }: { s: State; tall?: boolean }) {
     </div>
     <div class="row-flex" style="margin-top:6px">
       <select style="width:150px" value=${to} onChange=${(e: On<HTMLSelectElement>) => setTo(e.target.value)} disabled=${!patches.length}>${patches.length ? patches.map((p) => html`<option value=${p.id}>${p.name}</option>`) : html`<option>${t('nothing to send to')}</option>`}</select>
-      <input type="text" class="mono" placeholder=${t('/address 1 2.5 word   · or note 60')} value=${text} onInput=${(e: On<HTMLInputElement>) => setText(e.target.value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter') send(); }} />
+      <input type="text" class="mono" placeholder=${t('/address 1 2.5 word   · or note 60')} value=${text} onInput=${(e: On<HTMLInputElement>) => setText(e.target.value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !composing(e)) send(); }} />
       <button class="btn" disabled=${!text.trim() || (!isMidi && !patches.length)} onClick=${send}>${sendWord}</button></div>
     <div class="dim" style="font-size:11.5px;margin-top:5px">${t('1 is an integer, 1.0 a float. Force a type:')} <span class="mono">i:1</span> <span class="mono">f:1</span> <span class="mono">s:1</span> · ${t('after each message, its types: i int, f float, s text')}</div>
   </div>`;
@@ -483,7 +483,7 @@ function AssistantPane({ s, info, refreshInfo, say, review }: { s: State; info: 
   const status = s.assistant;
   const keyRow = (label: string, field: string, help: string) => html`<${Row} title=${label} help=${help}>
       <input type="password" placeholder=${(field === 'token' ? a.signedIn : a.hasKey) ? `•••••••• ${t('(saved on this computer)')}` : a.envKey ? t('using the environment’s key') : t('paste it here')} value=${key} onInput=${(e: On<HTMLInputElement>) => setKey(e.target.value)}
-        onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && key.trim()) { apply({ [field]: key.trim() }); setKey(''); say(t('Saved on this computer')); } }} />
+        onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && key.trim() && !composing(e)) { apply({ [field]: key.trim() }); setKey(''); say(t('Saved on this computer')); } }} />
       <button class="btn" disabled=${!key.trim()} onClick=${async () => { await apply({ [field]: key.trim() }); setKey(''); say(t('Saved on this computer')); }}>${t('Save')}</button>
       ${(field === 'token' ? a.signedIn : a.hasKey) ? html`<button class="btn ghost small" title=${t('Forget it')} onClick=${() => apply({ [field]: '' })}>${t('Forget')}</button>` : null}<//>`;
   return html`<div class="qtitle"><${Qirx} size=${30} state=${qirxState(s).state} /><h2>${t('Assistant')}</h2></div><p class="lede">${t('Describe a change, then review it. It cannot play or save the show.')}</p>

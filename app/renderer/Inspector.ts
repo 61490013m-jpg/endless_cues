@@ -1,6 +1,6 @@
 // The inspector: the selected cue's settings, drawn from the cue-type table (core/show/cue-types.ts), so a
 // new field or cue type appears here without this file changing.
-import { html, useState, useEffect, useLayoutEffect, useRef, ec, cmd, edit, setCue, clock, db, cx, mod, keys, parseTime, t, tn } from './lib.js';
+import { html, useState, useEffect, useLayoutEffect, useRef, ec, cmd, edit, setCue, clock, db, cx, composing, mod, keys, parseTime, t, tn } from './lib.js';
 import * as Tidy from './tidy.js';
 import { Waveform, Was, usePin, PinControls } from './Sidebar.js';
 import { Matrix, EqBands } from './Routing.js';
@@ -40,7 +40,7 @@ export function TextBox({ value, onCommit, mono, placeholder, area, type = 'text
   const props = { ref: box, value: shown, placeholder, style, class: cx(mono && 'mono'),
     onInput: (ev: InputEvent) => setDraft((ev.target as HTMLInputElement).value),
     onBlur: done,
-    onKeyDown: (ev: KeyboardEvent) => { if (ev.key === 'Enter' && !(area && !mod(ev))) { ev.preventDefault(); done(ev); } if (ev.key === 'Escape') { cancelled.current = true; setDraft(null); (ev.target as HTMLElement).blur(); ev.stopPropagation(); } } };
+    onKeyDown: (ev: KeyboardEvent) => { if (ev.key === 'Enter' && !(area && !mod(ev)) && !composing(ev)) { ev.preventDefault(); done(ev); } if (ev.key === 'Escape') { cancelled.current = true; setDraft(null); (ev.target as HTMLElement).blur(); ev.stopPropagation(); } } };
   return area ? html`<textarea rows="3" ...${props}></textarea>` : html`<input type=${type} ...${props} />`;
 }
 
@@ -367,9 +367,9 @@ function TimeAndLoops({ cue, s, info }: { cue: Cue; s: State; info: AppInfo }) {
         <span class="dim">${tempoSaid || (cue.tempo ? '' : t('Only needed to move on the beat.'))}</span></div>
         ${cue.tempo ? html`<div style="margin-top:6px"><${TempoFix} cue=${cue} at=${where} playing=${!!a} locked=${s.mode === 'show'} /></div>` : null}</div>
       <div class="field wide"><label>${t('Markers')}</label><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
-        <input type="text" style="width:130px" placeholder=${t('marker name')} value=${name} onInput=${(e: InputEvent) => setName((e.target as HTMLInputElement).value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter') addMarker(); }} />
+        <input type="text" style="width:130px" placeholder=${t('marker name')} value=${name} onInput=${(e: InputEvent) => setName((e.target as HTMLInputElement).value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !composing(e)) addMarker(); }} />
         <span class="dim">${t('at')}</span>
-        <input type="text" class="mono" data-marker-at style="width:76px" title=${t('Empty: where it is now')} placeholder=${clock(pin.t ?? pos ?? 0, 2)} value=${at} onInput=${(e: InputEvent) => setAt((e.target as HTMLInputElement).value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter') addMarker(); }} />
+        <input type="text" class="mono" data-marker-at style="width:76px" title=${t('Empty: where it is now')} placeholder=${clock(pin.t ?? pos ?? 0, 2)} value=${at} onInput=${(e: InputEvent) => setAt((e.target as HTMLInputElement).value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !composing(e)) addMarker(); }} />
         <button class="btn small" onClick=${addMarker}>${t('Add marker')}</button>
         ${!a && typed != null && Number.isFinite(typed) ? html`<button class="btn small" onClick=${() => { setCue(cue.id, { from: r2(typed) }, 'start at'); setAt(''); }}>${t('Start here')}</button><button class="btn small" onClick=${() => { setCue(cue.id, { cutAt: r2(typed) }, 'end at'); setAt(''); }}>${t('End here')}</button>` : null}</div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px">${markers.length > 1 && s.mode !== 'show' ? html`<button class="btn ghost small" data-markers-clear onClick=${() => setCue(cue.id, { markers: [] }, 'remove all markers')}>${t('Remove all')}</button>` : null}${markers.map((m, i) => html`<span class="chip">${clock(m.at, 2)} ${m.name}<button class="btn ghost small icon" style="width:16px;height:16px" onClick=${() => setCue(cue.id, { markers: markers.filter((_, j) => j !== i) }, 'remove marker')}>×</button></span>`)}</div></div>
@@ -379,7 +379,7 @@ function TimeAndLoops({ cue, s, info }: { cue: Cue; s: State; info: AppInfo }) {
           <button class="btn ghost small icon" style="width:16px;height:16px" onClick=${() => setCue(cue.id, { loops: loops.filter((_, j) => j !== i) }, 'remove loop')}>×</button></span>`)
           : html`<span class="dim">${t('None.')}</span>`}
         <span class="dim">${t('from')}</span><input type="text" class="mono" data-region-from style="width:70px" placeholder="0:30" value=${reg.from} onInput=${(e: InputEvent) => setReg({ ...reg, from: (e.target as HTMLInputElement).value })} />
-        <span class="dim">${t('to')}</span><input type="text" class="mono" data-region-to style="width:70px" placeholder="0:38" value=${reg.to} onInput=${(e: InputEvent) => setReg({ ...reg, to: (e.target as HTMLInputElement).value })} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter') addRegion(); }} />
+        <span class="dim">${t('to')}</span><input type="text" class="mono" data-region-to style="width:70px" placeholder="0:38" value=${reg.to} onInput=${(e: InputEvent) => setReg({ ...reg, to: (e.target as HTMLInputElement).value })} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !composing(e)) addRegion(); }} />
         <button class="btn small" disabled=${!(parseTime(reg.to) > parseTime(reg.from) && parseTime(reg.from) >= 0)} onClick=${addRegion}>${t('Add region')}</button>
         <button class="btn small" data-find-loops disabled=${looking || !cue.file || s.mode === 'show'} onClick=${findLoops} title=${t('Listen for stretches of this sound that go round cleanly, and add them as loop regions')}>${looking ? t('Listening…') : t('Find loops')}</button>
         ${loopsSaid ? html`<span class="dim">${loopsSaid}</span>` : null}

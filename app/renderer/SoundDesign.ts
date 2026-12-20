@@ -4,7 +4,7 @@
 //
 // The tab is a rack, as a sound engineer knows it from a channel strip or a DAW: one device per tool in use, left to
 // right in the order they run, each with a power button and its main settings as knobs (Knob.ts).
-import { html, useState, useEffect, useRef, ec, edit, setCue, cx, t, tn } from './lib.js';
+import { html, useState, useEffect, useRef, ec, edit, setCue, cx, composing, t, tn } from './lib.js';
 import type { Cue, State, Info } from './lib.js';
 import type { LanePoint } from '../../core/show/types';
 import type { Pending } from './app.js';
@@ -36,7 +36,7 @@ function Box({ value, onCommit, title, placeholder = '', width = 52, ...rest }: 
   const done = () => { const d = typed.current; type(null); if (d !== null && d !== String(value ?? '')) onCommit(d); };
   return html`<input type="text" class="mono" ...${rest} style=${`width:${width}px`} title=${title} placeholder=${placeholder} value=${draft !== null ? draft : (value ?? '')}
     onInput=${(e: InputEvent & { target: HTMLInputElement }) => type(e.target.value)} onBlur=${done}
-    onKeyDown=${(e: KeyboardEvent & { target: HTMLInputElement }) => { if (e.key === 'Enter') { e.preventDefault(); done(); e.target.blur(); } if (e.key === 'Escape') { type(null); e.target.blur(); e.stopPropagation(); } }} />`;
+    onKeyDown=${(e: KeyboardEvent & { target: HTMLInputElement }) => { if (e.key === 'Enter' && !composing(e)) { e.preventDefault(); done(); e.target.blur(); } if (e.key === 'Escape') { type(null); e.target.blur(); e.stopPropagation(); } }} />`;
 }
 const numberOf = (text: string) => { const t = String(text).trim().replace('−', '-').replace(/\s*(hz|db|ms|s|st|ct)$/i, ''); const k = /k$/i.test(t) ? 1000 : 1; const n = Number(t.replace(/k$/i, '')) * k; return t !== '' && Number.isFinite(n) ? n : null; };
 const shown = (v: unknown) => (v === undefined || v === null ? '' : String(v));
@@ -327,7 +327,7 @@ export function RackView({ id, chain: chainIn, eq: eqIn, s, info, setChain, setE
     ${pop && pop.kind === 'presets' ? html`<${Pop} anchor=${pop.anchor} onClose=${() => setPop(null)} width=${260} data-preset-menu>
       <div class="sd-menu-group"><h5>${t('Built in')}</h5><div class="sd-menu-items">${Object.keys(S.presets).map((n) => html`<button key=${n} class="sd-menu-item" data-preset=${`b:${n}`} title=${t('Replaces this cue’s effects')} onClick=${() => apply(`b:${n}`)}>${t(n)}</button>`)}</div></div>
       ${Object.keys(mine).length ? html`<div class="sd-menu-group"><h5>${t('This show’s')}</h5>${Object.keys(mine).map((n) => html`<div class="sd-menu-row" key=${n}><button class="sd-menu-item" data-preset=${`s:${n}`} title=${t('Replaces this cue’s effects')} onClick=${() => apply(`s:${n}`)}>${n}</button><button class="btn ghost small icon" data-preset-forget=${n} title=${t('Remove the preset (cues keep their effects)')} onClick=${() => forget(n)}>×</button></div>`)}</div>` : null}
-      <div class="sd-menu-row"><input type="text" data-preset-name placeholder=${t('Save these as…')} value=${name} onInput=${(e: InputEvent & { target: HTMLInputElement }) => setName(e.target.value)} onKeyDown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter') save(); }} />
+      <div class="sd-menu-row"><input type="text" data-preset-name placeholder=${t('Save these as…')} value=${name} onInput=${(e: InputEvent & { target: HTMLInputElement }) => setName(e.target.value)} onKeyDown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter' && !composing(e)) save(); }} />
         <button class="btn small" data-preset-save disabled=${!name.trim() || (!chainNow && !eqNow)} onClick=${save}>${t('Save')}</button></div>
       <button class="sd-menu-item danger" data-clear disabled=${!chainNow && !eqNow} onClick=${() => { setEqShown(false); setPop(null); sentChain(null); sentEq(null); setBoth(null, null, 'clear sound design'); }}>${t('Remove every effect')}</button>
     <//>` : null}

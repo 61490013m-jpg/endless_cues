@@ -1,6 +1,6 @@
 // A sound's tempo as the views read it (the Playing strip, Time & Loops): its sections, the bar
 // lines to draw, the bar and beat a place is in; and the controls that correct a tempo where it is found.
-import { html, useState, useEffect, cmd, setCue, clock, cx, t } from './lib.js';
+import { html, useState, useEffect, cmd, setCue, clock, cx, composing, t } from './lib.js';
 import type { Cue } from './lib.js';
 import type { TempoEdit } from '../../core/audio/tempo';
 
@@ -88,7 +88,7 @@ export function TempoFix({ cue, at, playing, locked }: { cue: Cue; at: number; p
   const where = playing ? t('where it is now') : clock(at);
   return html`<div class="tempofix" data-tempofix>
     <input class="mono bpmfield" type="text" disabled=${locked} value=${typed !== null ? typed : bpmText(sec.bpm)} title=${t('Beats a minute')}
-      onInput=${(e: InputEvent) => setTyped((e.target as HTMLInputElement).value)} onBlur=${commit} onKeyDown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLElement).blur(); if (e.key === 'Escape') { setTyped(null); (e.target as HTMLElement).blur(); } }} />
+      onInput=${(e: InputEvent) => setTyped((e.target as HTMLInputElement).value)} onBlur=${commit} onKeyDown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter' && !composing(e)) (e.target as HTMLElement).blur(); if (e.key === 'Escape') { setTyped(null); (e.target as HTMLElement).blur(); } }} />
     <span class="dim">bpm</span>
     <button class="btn small" data-half disabled=${locked} onClick=${() => editAt({ do: 'set', bpm: sec.bpm / 2 })} title=${t('Half time')}>÷2</button>
     <button class="btn small" data-double disabled=${locked} onClick=${() => editAt({ do: 'set', bpm: sec.bpm * 2 })} title=${t('Double time')}>×2</button>

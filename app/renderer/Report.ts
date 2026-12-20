@@ -4,7 +4,7 @@
 //
 // The picture is taken by the app (app/main/report.ts) before the form is drawn, so the form is never in it; it is
 // made into a WebP here, because the window has a canvas and the service never re-encodes what it is sent.
-import { html, useState, useEffect, useRef, ec, cx, keys, t, tn } from './lib.js';
+import { html, useState, useEffect, useRef, ec, cx, composing, keys, t, tn } from './lib.js';
 
 const SHOT = { side: 2400, quality: 0.84, max: 8 * 1024 * 1024 };
 const THUMB = { side: 480, quality: 0.72, max: 256 * 1024 };
@@ -151,7 +151,7 @@ export function ReportForm({ taken, close }: { taken: Taken; close: () => void }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-      else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); send(); }
+      else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !composing(e)) { e.preventDefault(); e.stopPropagation(); send(); }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);

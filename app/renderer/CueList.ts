@@ -1,5 +1,5 @@
 // The cue list: QLab's table. Status, type, number, name, target, pre-wait, duration, post-wait, continue.
-import { html, useState, useEffect, useLayoutEffect, useRef, useMemo, ec, cmd, edit, setCue, clock, cx, mod, keys, keysOf, comboLabel, t, tn } from './lib.js';
+import { html, useState, useEffect, useLayoutEffect, useRef, useMemo, ec, cmd, edit, setCue, clock, cx, composing, mod, keys, keysOf, comboLabel, t, tn } from './lib.js';
 import * as Tidy from './tidy.js';
 import { SectionRow, foldLike } from './Sections.js';
 import { LV, chainLine, RowLive, useListZoom, linkSays } from './ListTools.js';
@@ -160,7 +160,7 @@ function Inline({ value, onDone, mono }: { value: string; onDone: (v: string | n
   // pressed meanwhile, and until it lands the keys meant for the box are the list's single-key commands)
   useLayoutEffect(() => { ref.current!.focus(); ref.current!.select(); }, []);
   return html`<input ref=${ref} class=${cx('inline', mono && 'mono')} type="text" defaultValue=${value}
-    onKeyDown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter') end((e.target as HTMLInputElement).value); if (e.key === 'Escape') end(null); }}
+    onKeyDown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter' && !composing(e)) end((e.target as HTMLInputElement).value); if (e.key === 'Escape') end(null); }}
     onBlur=${(e: FocusEvent) => end((e.target as HTMLInputElement).value)} onClick=${(e: MouseEvent) => e.stopPropagation()} onDblClick=${(e: MouseEvent) => e.stopPropagation()} />`;
 }
 

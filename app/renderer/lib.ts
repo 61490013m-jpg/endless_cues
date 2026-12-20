@@ -81,6 +81,11 @@ export const mod = (e: KeyboardEvent | MouseEvent) => (isMac ? e.metaKey : e.ctr
 /** A shortcut as this platform writes it: ⌘S on a Mac, Ctrl+S elsewhere. */
 export const keys = (text: string) => (isMac ? text : text.replace(/⇧⌘/g, 'Ctrl+Shift+').replace(/⌥⌘/g, 'Ctrl+Alt+').replace(/⌘/g, 'Ctrl+').replace(/⌥/g, 'Alt+').replace(/⇧/g, 'Shift+').replace(/⌫/g, 'Delete'));
 
+/** Whether an IME is composing right now (a candidate list is open): Enter confirms the candidate and must not also
+ *  send or commit what is in the field. `keyCode === 229` catches the Enter that commits on some platforms, where
+ *  `isComposing` is already false by the time the keydown arrives. */
+export const composing = (e: { isComposing?: boolean; keyCode?: number }) => e.isComposing === true || e.keyCode === 229;
+
 /** Whether the keyboard is in a field being typed in (the show's keys work everywhere else). */
 export function typingIn(el: Element | null = document.activeElement) {
   if (!el) return false;

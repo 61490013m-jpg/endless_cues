@@ -6,7 +6,7 @@
 //
 // Colour means what it means everywhere: green is signal coming in, red a mute (a mic cut is the one toggle drawn in
 // --danger, 07) and a meter near the ceiling, yellow what a cue or a hand has changed that the show does not hold.
-import { html, useState, useEffect, cmd, edit, cx, t, tn } from './lib.js';
+import { html, useState, useEffect, cmd, edit, cx, composing, t, tn } from './lib.js';
 import type { Command } from './lib.js';
 import { TextBox, Info as Tip } from './Inspector.js';
 import { RackView } from './SoundDesign.js';
@@ -237,7 +237,7 @@ function Designer({ d, s, info, now, voices, say, ask, picked }: { d: Design; s:
       setChain=${(v: unknown) => set({ chain: v })} setEq=${(v: unknown) => set({ eq: v })} setBoth=${(c: unknown, e: unknown) => set({ chain: c, eq: e })} />
     <div class="mic-row mic-design-save">
       ${own ? html`<button class="btn small" data-design-update disabled=${!d.dirty} onClick=${update} title=${t('Every mic and cue with it hears it')}>${t('Update {name}', { name: own.name })}</button>` : null}
-      <input type="text" data-design-name aria-label=${t('Name for a new voice')} placeholder=${d.name ? `${d.name} copy` : t('Name')} value=${name} onInput=${(e: Typed) => setName(e.target.value)} onKeyDown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter') saveNew(); }} />
+      <input type="text" data-design-name aria-label=${t('Name for a new voice')} placeholder=${d.name ? `${d.name} copy` : t('Name')} value=${name} onInput=${(e: Typed) => setName(e.target.value)} onKeyDown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter' && !composing(e)) saveNew(); }} />
       <button class="btn small" data-design-save-new onClick=${saveNew} title=${t('Keep it as the show\'s own')}>${t('Save as new')}</button>
       <span class="grow"></span>
       ${own && !renaming ? html`<button class="btn ghost small" onClick=${() => setRenaming(true)}>${t('Rename')}</button>` : null}
