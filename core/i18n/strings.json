@@ -1216,6 +1216,11 @@
    "app/renderer/Rig.ts"
   ]
  },
+ "{name} ({n})": {
+  "where": [
+   "app/renderer/Triggers.ts"
+  ]
+ },
  "{name} ({why})": {
   "where": [
    "core/rig/check.ts"
@@ -16343,6 +16348,11 @@
  "The change in the file and your changes touch the same thing: both cannot be kept as they are.": {
   "where": [
    "app/main/host.ts"
+  ]
+ },
+ "The chosen LTC input is not connected. Pick one that is, or the default input.": {
+  "where": [
+   "app/renderer/Triggers.ts"
   ]
  },
  "the chosen output": {

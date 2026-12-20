@@ -260,7 +260,7 @@ export type AudioEvent =
   | { type: 'ended'; key: string }
   | { type: 'where'; key: string; t: number; at: number }
   | { type: 'error'; key: string; detail?: string; url?: string }
-  | { type: 'devices'; list: AudioDevice[]; inputs?: unknown[]; current?: string | { type: 'none' } }
+  | { type: 'devices'; list: AudioDevice[]; inputs?: unknown[]; inputIds?: string[]; current?: string | { type: 'none' } }
   | { type: 'sink'; id: string; ok: boolean; detail?: string; fallback?: boolean }
   | { type: 'outputs'; channels: number }
   | { type: 'outch'; ch?: number[] }
@@ -305,7 +305,7 @@ interface HostRun {
   mode: string; notice: { text: string; at: number; until: number } | null; muted: boolean;
   outputs: number;
   midi: { inputs: string[]; outputs: string[]; error: string };
-  inputs?: unknown[]; outPeaks?: number[]; outCh?: number[]; channels?: Record<string, number>;
+  inputs?: unknown[]; inputIds?: string[]; outPeaks?: number[]; outCh?: number[]; channels?: Record<string, number>;
   ducking?: boolean; ducked?: string[]; duckOn?: boolean; voices?: number; cuePeaks?: Record<string, number>;
   monitorPeak?: number | null; monitor?: { on: boolean; wanted: boolean; out: number };
   ltcIn?: string;
@@ -1176,12 +1176,24 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   }
   /** LTC is listened for on an audio input only while the show is set to chase it. */
   let ltcInKey = '';
+  /** whether the input the show names is still one this computer has (by its id, or by its name) */
+  function ltcInputStillThere() {
+    const want = (document.doc.settings.timecode || {}).input || '';
+    return !want || (state.inputIds || []).includes(want) || (state.inputs || []).map(String).includes(want);
+  }
   function listenForLtc() {
     const t = document.doc.settings.timecode || {};
     const key = t.source === 'ltc' && !away ? `${t.input || ''}|${Number(t.channel) || 1}` : '';
     if (key === ltcInKey || !state.audioReady) return;
     ltcInKey = key;
-    audioCmd({ op: 'ltc-in', on: !!key, input: t.input || '', channel: Number(t.channel) || 1 });
+    // a name worn by one connected input only is sent as that device's id: two inputs can wear the same name,
+    // and the id is the one that says which was meant (and survives the device being unplugged and back)
+    let input = t.input || '';
+    if (input && !(state.inputIds || []).includes(input)) {
+      const hits = (state.inputs || []).map(String).map((l, i) => (l === input ? i : -1)).filter((i) => i >= 0);
+      if (hits.length === 1) input = (state.inputIds || [])[hits[0]] || input;
+    }
+    audioCmd({ op: 'ltc-in', on: !!key, input, channel: Number(t.channel) || 1 });
   }
 
   // ── tracks decoded ahead, for exact looping ───────────────────────────
@@ -1403,7 +1415,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       case 'where': stage.soundAt(ev); break;
       // (the audio window has dropped it; told again so the two can never disagree about what is sounding)
       case 'error': playlog.ended(ev.key); showLog.add('error', `${nameOf(ev.key)} cannot be played: ${ev.detail || 'its file cannot be read'}`); if (!fileFailed(ev.key, ev.detail)) log(`[audio] ${ev.key}: ${ev.detail || 'cannot play'} (${ev.url})`); audioCmd({ op: 'stop', key: ev.key }); engine.audioEnded(ev.key); break;
-      case 'devices': state.devices = ev.list; state.inputs = ev.inputs || []; if (!smoke || devices) state.device = typeof ev.current === 'string' && ev.current ? ev.current : 'default'; watchOutput({ type: 'devices', list: ev.list || [] }); schedulePush(); break;
+      case 'devices': state.devices = ev.list; state.inputs = ev.inputs || []; state.inputIds = ev.inputIds || []; if (!smoke || devices) state.device = typeof ev.current === 'string' && ev.current ? ev.current : 'default'; watchOutput({ type: 'devices', list: ev.list || [] }); if (ltcInKey && (!ltcInputStillThere() || state.ltcIn)) { ltcInKey = ''; listenForLtc(); } schedulePush(); break;   // the chosen input went away, or is back after a failure: try again
       case 'sink':
         // (a move made by the watcher, to the default and back, is not the operator's choice: it is not kept as one)
         if (ev.fallback) { if (ev.ok) { state.device = ev.id; state.deviceOk = true; state.deviceDetail = ''; } else log(`[audio] the output could not be moved to ${ev.id}: ${ev.detail || ''}`); schedulePush(); break; }
@@ -1710,7 +1722,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       problems: [...docProblems, ...missing],
       engine: e,
       mixer: { masterDb: Number(a.masterDb) || 0, outputs: state.outputs, outPeaks: state.outPeaks || [], buses: a.buses.map((b) => ({ ...b, peak: state.busPeaks[b.id] ?? -60, ...(noOut(b) ? { noOutput: true } : {}), ...(mixLevels.has(b.id) && mixLevels.get(b.id) !== b.db ? { live: mixLevels.get(b.id) } : {}) })), level: state.level, limiting: state.limiting,
-               ducking: !!state.ducking, duckOn: !!state.duckOn, ducked: state.ducked || [], kinds: Object.fromEntries(a.buses.map((b) => [b.id, kinds.kindOf(b)])), duckingBy: kinds.duckingOf(a), recording: recording ? { file: path.basename(recording.file), secs: Math.round((Date.now() - recording.since) / 1000) } : null, device: state.device, devices: state.devices, inputs: state.inputs || [], deviceOk: state.deviceOk,
+               ducking: !!state.ducking, duckOn: !!state.duckOn, ducked: state.ducked || [], kinds: Object.fromEntries(a.buses.map((b) => [b.id, kinds.kindOf(b)])), duckingBy: kinds.duckingOf(a), recording: recording ? { file: path.basename(recording.file), secs: Math.round((Date.now() - recording.since) / 1000) } : null, device: state.device, devices: state.devices, inputs: state.inputs || [], inputIds: state.inputIds || [], deviceOk: state.deviceOk,
                // the chosen output is away and the show is on the default meanwhile; the monitor feed, and whether the device has the output it wants
                fallback: outWatch.fallback && outWatch.wanted ? { label: outWatch.wanted.label || t('the chosen output') } : null,
                monitor: { ...(a.monitor || {}), live: !!(state.monitor && state.monitor.on), peak: state.monitorPeak == null ? -60 : state.monitorPeak },

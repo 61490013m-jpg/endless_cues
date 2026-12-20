@@ -1136,8 +1136,9 @@ async function devices() {
     .filter((d) => d.kind === 'audiooutput')
     .map((d) => ({ id: d.deviceId, label: d.label || (d.deviceId === 'default' ? 'System default' : d.deviceId) }));
   const all = await navigator.mediaDevices.enumerateDevices();
-  const inputs = all.filter((d) => d.kind === 'audioinput' && d.label && d.deviceId !== 'default').map((d) => d.label);
-  window.cueAudio.report({ type: 'devices', list, inputs, current: ctx.sinkId || 'default' });
+  const ins = all.filter((d) => d.kind === 'audioinput' && d.label && d.deviceId !== 'default');
+  // (the ids run beside the names: two inputs can wear the same name, and only the id says which is which)
+  window.cueAudio.report({ type: 'devices', list, inputs: ins.map((d) => d.label), inputIds: ins.map((d) => d.deviceId), current: ctx.sinkId || 'default' });
 }
 
 // A change of output suspends the context for a moment and starts it again: seen on a real interface, "suspended" as
@@ -1913,8 +1914,11 @@ async function ltc({ key, on, rate, frames, at, channel, db }: Cmd<'ltc'>) {
 }
 // LTC in. A test run opens no input: it listens to the LTC this window is itself sending instead, which is how
 // the whole path (made here, read here, chased by the host) is checked with nothing plugged in.
-type LtcIn = { node: AudioWorkletNode; mute: GainNode; stream: MediaStream | null; src: MediaStreamAudioSourceNode | null; split: ChannelSplitterNode | null; tap: GainNode | null };
+type LtcIn = { node: AudioWorkletNode; mute: GainNode; stream: MediaStream | null; src: MediaStreamAudioSourceNode | null; split: ChannelSplitterNode | null; tap: GainNode | null; watch?: ReturnType<typeof setTimeout> };
 let ltcIn: LtcIn | null = null;                  // { node, mute, stream, src, split, tap }
+// whether the input being listened to has said anything yet: an open device that sends no LTC is said to the host,
+// not left as an endless "waiting for LTC" (a stale choice, a cable pulled, a wrong channel all look like this)
+let ltcHeard = false, ltcSaidQuiet = false;
 function ltcTap() {
   if (!ltcIn || !SILENT) return;
   if (ltcIn.tap) { try { ltcIn.tap.disconnect(ltcIn.node); } catch { /* gone */ } ltcIn.tap = null; }
@@ -1922,21 +1926,27 @@ function ltcTap() {
   if (first) { first.gain.connect(ltcIn.node); ltcIn.tap = first.gain; }
 }
 async function ltcListen({ on, input, channel }: Cmd<'ltc-in'>) {
-  if (ltcIn) { const l = ltcIn; ltcIn = null; l.node.port.postMessage('stop'); try { if (l.stream) for (const t of l.stream.getTracks()) t.stop(); if (l.src) l.src.disconnect(); if (l.split) l.split.disconnect(); if (l.tap) l.tap.disconnect(l.node); l.node.disconnect(); l.mute.disconnect(); } catch { /* gone */ } }
+  if (ltcIn) { const l = ltcIn; ltcIn = null; if (l.watch) clearTimeout(l.watch); l.node.port.postMessage('stop'); try { if (l.stream) for (const t of l.stream.getTracks()) t.stop(); if (l.src) l.src.disconnect(); if (l.split) l.split.disconnect(); if (l.tap) l.tap.disconnect(l.node); l.node.disconnect(); l.mute.disconnect(); } catch { /* gone */ } }
   if (!on) return;
+  ltcHeard = false; ltcSaidQuiet = false;
   await ltcReady();
   const node = new AudioWorkletNode(ctx, 'ec-ltc-in', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
   const mute = ctx.createGain();
   mute.gain.value = 0;                     // it plays nothing: its way to the output is there only so the graph runs it
   node.connect(mute).connect(ctx.destination);
-  node.port.onmessage = (e) => window.cueAudio.report({ type: 'tc-in', frame: { tc: e.data.tc, rate: e.data.rate }, at: epochOfCtx(e.data.at) });
+  node.port.onmessage = (e) => { ltcHeard = true; if (ltcSaidQuiet) { ltcSaidQuiet = false; window.cueAudio.report({ type: 'ltc-in', ok: true }); } window.cueAudio.report({ type: 'tc-in', frame: { tc: e.data.tc, rate: e.data.rate }, at: epochOfCtx(e.data.at) }); };
   const mine: LtcIn = ltcIn = { node, mute, stream: null, src: null, split: null, tap: null };
   ctx.resume();
   if (SILENT) { ltcTap(); window.cueAudio.report({ type: 'ltc-in', ok: true }); return; }
   try {
     let deviceId: { exact: string } | undefined;
     if (input) {
-      const found = (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === 'audioinput' && (d.label === input || d.deviceId === input));
+      const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+      // the id the host resolved (a device's own, stable across plug-ins), else the first device wearing the
+      // name (two with one name cannot be told apart by name: the menu offers each by its id)
+      const byId = all.find((d) => d.deviceId === input);
+      const byName = all.filter((d) => d.label === input);
+      const found = byId || byName[0];
       if (!found) throw new Error(`there is no input named ${input}`);
       deviceId = { exact: found.deviceId };
     }
@@ -1948,6 +1958,8 @@ async function ltcListen({ on, input, channel }: Cmd<'ltc-in'>) {
     const have = mine.src.channelCount || 1;
     if (have > 1) { mine.split = ctx.createChannelSplitter(have); mine.src.connect(mine.split); mine.split.connect(node, Math.min(ch, have) - 1); } else mine.src.connect(node);
     window.cueAudio.report({ type: 'ltc-in', ok: true });
+    // opened but silent: said after a few seconds, and again cleared when something arrives
+    mine.watch = setTimeout(() => { if (ltcIn === mine && !ltcHeard) { ltcSaidQuiet = true; window.cueAudio.report({ type: 'ltc-in', ok: false, detail: 'the input is open but no LTC is arriving on it' }); } }, 4000);
     devices();
   } catch (err) { window.cueAudio.report({ type: 'ltc-in', ok: false, detail: String((err as Error).message || err) }); }
 }

@@ -89,7 +89,7 @@ export interface AudioEvents {
   ended: { key: string };
   error: { key: string; url: string; detail?: string };
   where: { key: string; t: number; at: number };
-  devices: { list: { id: string; label: string }[]; inputs: string[]; current: string | { type: 'none' } };
+  devices: { list: { id: string; label: string }[]; inputs: string[]; inputIds?: string[]; current: string | { type: 'none' } };
   sink: { id: string | undefined; ok: boolean; detail?: string; fallback: boolean };
   outputs: { channels: number };
   outch: { ch: number[] };
