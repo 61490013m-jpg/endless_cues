@@ -104,6 +104,11 @@ function notesOf(v: string) {
   return read('CHANGELOG.md').slice(m.index + m[0].length).split(/^## /m)[0].split('\n').map((l) => l.trim()).filter((l) => l.startsWith('- ')).map((l) => l.slice(2));
 }
 
+/** The .js that is packaged is written from the .ts first: a commit merged into this folder does not do it by itself. */
+function compile() {
+  if (spawnSync(process.execPath, [path.join('build', 'compile.mjs')], { cwd: ROOT, stdio: 'inherit' }).status !== 0) fail('The code did not compile: nothing was built.');
+}
+
 function buildMac(flags: string[]) {
   if (process.platform !== 'darwin') fail('A .dmg is built on a Mac.');
   const v = pkg().version;
@@ -608,9 +613,9 @@ ${[arm, intel, pc, winArm, appImage, deb].filter((f): f is FileRecord => !!f).ma
 const [what, ...rest] = require.main === module ? process.argv.slice(2) : ['(loaded)'];
 if (what === '(loaded)') { /* required by a test: nothing runs */ }
 else if (what === 'version') setVersion(rest[0] || '');
-else if (what === 'mac') buildMac(rest);
-else if (what === 'win') buildWin(rest);
-else if (what === 'linux') buildLinux(rest);
+else if (what === 'mac') { compile(); buildMac(rest); }
+else if (what === 'win') { compile(); buildWin(rest); }
+else if (what === 'linux') { compile(); buildLinux(rest); }
 else if (what === 'site') site(rest);
 else if (what === 'publish') publish(rest);
 else { console.log(read('bin/release.js').split('*/')[0].split('\n').slice(2).map((l) => l.replace(/^ \* ?/, '')).join('\n')); process.exit(what ? 1 : 0); }
