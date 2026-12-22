@@ -21,10 +21,13 @@
 .report-status { font-size: var(--fs-m); }
 .report-status.standby { color: var(--standby); }
 .report-status.danger { color: var(--danger); }
-.sheet.report .acts { margin-top: 4px; }
+.sheet.report .acts { margin: 4px -20px -16px; padding: 10px 20px 16px; position: sticky; bottom: -16px; background: var(--bg-1); }   /* (Send stays in reach where the form scrolls) */
 .about-report { border: 0; background: none; padding: 0; color: var(--text-2); text-decoration: underline; font-size: var(--fs-s); cursor: pointer; }
 .about-report:hover { color: var(--text-0); }
 /* what goes with a report opened from "Something went wrong": the error and the recent error lines, each can be left out */
 .report-attached { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; font-size: var(--fs-s); }
 .report-attached .linkish { border: 0; background: none; padding: 0; color: var(--text-1); text-decoration: underline; font-size: inherit; cursor: pointer; }
 .report-attached pre { flex-basis: 100%; max-height: 140px; overflow: auto; white-space: pre-wrap; }
+.report-note { color: var(--text-1); font-size: var(--fs-m); line-height: 1.5; }
+.sheet.report label.check small { display: block; font-size: var(--fs-s); }
+.about-sent { list-style: none; margin: 8px 0 0; padding: 0; font-size: var(--fs-s); line-height: 1.6; }

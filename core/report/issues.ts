@@ -11,8 +11,8 @@
 // (the words the report's own error lines are picked by (core/report/report.ts), and the ones the app uses when a
 // part of it drops or dies: an output gone, the audio window made again, a MIDI message dropped)
 const BAD = /\b(error|uncaught|could not|cannot|failed|exception)\b|\bdied\b|\bis gone\b|\bDROPPED\b|\bstopped answering\b|\[page\]/i;
-// (what is not the app going wrong: the assistant being refused a tool, or its provider not answering (no key, no network), a report's own sending, a test run's own words)
-const NOT = /^(?:[\d:.]+\s+)?\[(?:agent|report|update|updates)\]|\[assistant\] not answered: |SMOKE /;
+// (what is not the app going wrong: a show's file that is missing or cannot be read, which is said by its cue; the assistant being refused a tool, or its provider not answering (no key, no network), a report's own sending, a test run's own words, a GO's line, which carries the cue's name)
+const NOT = /^(?:[\d:.]+\s+)?\[(?:agent|file|report|update|updates)\]|\[cues\] MISSING FILE |\[assistant\] not answered: |SMOKE |\[cues\] GO /;
 
 function isIssue(line: unknown) {
   const s = String(line || '');

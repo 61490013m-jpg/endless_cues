@@ -55,6 +55,8 @@ import type { AppConfig } from './main';
 import type { importQlab } from '../../core/import/qlab';
 import { triggersOf, clockDue } from '../../core/show/triggers';
 import { t, tn, english, inSentence } from '../../core/i18n/i18n';
+import { createLostFiles } from '../../core/audio/lost-files';
+import type { LostWhy } from '../../core/audio/lost-files';
 const MODULES: ModuleDef[] = [require('./modules/osc-control') as typeof import('./modules/osc-control'), require('./modules/lighting-desk') as typeof import('./modules/lighting-desk'), require('./modules/web-remote') as typeof import('./modules/web-remote'), require('./modules/show-feedback') as typeof import('./modules/show-feedback'), require('./modules/backup-link') as typeof import('./modules/backup-link')];
 
 const TICK_MS = 100;
@@ -229,7 +231,7 @@ interface Commands {
   'settings-import': { file: Parameters<typeof showTemplates.settingsOps>[0] };
   'prop-files': { device: string; options?: Record<string, unknown> };
   'agent-guide': {};
-  'import-seen': {}; 'import-report': {}; 'added-seen': {};
+  'import-seen': {}; 'file-seen': {}; 'import-report': {}; 'added-seen': {};
   state: {};
 }
 /** A command of the host's own, by its op. */
@@ -822,14 +824,60 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     const abs = document.resolveFile(file);
     if (!abs || copyFails.has(abs)) return abs;
     try { return wavCopyOf(abs, copiesDir); }
-    catch (err) { copyFails.set(abs, (err as Error).message); log(`[audio] ${file}: ${(err as Error).message}`); return abs; }
+    // (not there: said as missing, by its cue)
+    catch (err) { if ((err as NodeJS.ErrnoException).code === 'ENOENT') return abs; copyFails.set(abs, (err as Error).message); log(`[audio] ${file}: ${(err as Error).message}`); return abs; }
   }
   const fileUrl = (file: string | undefined) => { const abs = playPath(file); return abs ? pathToFileURL(abs).href : ''; };
+
+  // ── a sound whose file has gone, or cannot be read ──────────────────────
+  // (found when a GO could not play it, or as the show opened: core/audio/lost-files.ts. A file that is there and
+  // could not be read is still tried at every GO: only one that is not there is left out)
+  const remoteFile = (f: string | undefined) => !!away && trust.isRemote(f);
+  const lostFiles = createLostFiles({
+    resolve: (f) => (remoteFile(f) ? null : document.resolveFile(f)),
+    look: async (abs) => { try { const st = await fs.promises.stat(abs); return `${st.size}|${st.mtimeMs}|${st.ctimeMs}`; } catch { return null; } },
+    back: (f) => {
+      const abs = document.resolveFile(f);
+      if (abs) copyFails.delete(abs);
+      for (const k of [f, `${f}|${PEAK_DETAIL}`]) peaks.delete(k);
+      decodeSent.delete(f); decodedKey = '';
+      engine.setFound(f);
+      if (fileTrouble && fileTrouble.file === f) fileTrouble = null;
+      showLog.add('show', `the file is back: ${f}`);
+      if (state.audioReady) audioCmd({ op: 'probe', files: [{ file: f, url: fileUrl(f) }] });
+      decodeAhead(); schedulePush();
+    },
+  });
+  /** What the window says about it: the cue told to go, its file and what is wrong; `more`, others in the same moment. */
+  let fileTrouble: { id: string; file: string; why: LostWhy; at: number; until: number; more: number } | null = null;
+  function sayLost(cue: { id: string; file?: string }, why: LostWhy) {
+    const now = Date.now(), was = fileTrouble;
+    if (was && now - was.at < 1500 && was.id !== cue.id) was.more++;
+    else {
+      const ms = state.mode === 'show' ? 8000 : 20000;
+      fileTrouble = { id: cue.id, file: String(cue.file || ''), why, at: now, until: now + ms, more: 0 };
+      setTimeout(schedulePush, ms + 50);
+    }
+    schedulePush();
+  }
+  /** A sound that could not be played: its file's fault (true), or something else's. */
+  function fileFailed(key: string, detail?: string) {
+    const cue = engine.byId.get(key), file = cue && cue.file;
+    if (!cue || !file || remoteFile(file) || /NotAllowedError|AbortError/.test(detail || '')) return false;
+    const doc = document;
+    void lostFiles.failed(file).then((why) => {
+      if (document !== doc || !engine.byId.has(key)) return;
+      log(`[file] ${path.basename(file)}: ${why === 'missing' ? 'not there' : `cannot be read${detail ? ` (${detail})` : ''}`}`);
+      if (why === 'missing') engine.setMissing(file);
+      sayLost(cue, why);
+    });
+    return true;
+  }
 
   // ── the engine ────────────────────────────────────────────────────────
   const engine = new CueEngine({
     audio: {
-      play: (key, o) => { showLog.add('cue', `▶ ${nameOf(key)} plays${o.mic ? ' (a microphone)' : o.file ? ` (${path.basename(String(o.file))})` : ''}${o.from! > 0 ? ` from ${Math.round(o.from! * 10) / 10} s` : ''} at ${dbText(o.gainDb)}${o.loop ? ', looping' : ''}`, { cue: (engine.byId.get(key) || {}).number }); lightFails.delete(key); if (!o.mic) { const c: Partial<EngineCue> = engine.byId.get(key) || {}; playlog.started(key, { file: o.file, number: c.number, name: c.name, mode: state.mode }); } const own = ownOf(key); lanesSent.set(key, lanesKey(engine.byId.get(key))); audioCmd(o.mic ? { op: 'play', key, mic: o.mic, gainDb: o.gainDb, bus: o.bus, own, pan: o.pan } : { op: 'play', key, url: fileUrl(o.file), gainDb: o.gainDb, from: o.from, loop: o.loop, exact: o.exact, bus: o.bus, own, rate: o.rate, preservePitch: o.preservePitch, envelope: o.envelope, pan: o.pan, automation: o.automation, speech: own && own.audition ? undefined : speechFor(key, o.file) }); },
+      play: (key, o) => { showLog.add('cue', `▶ ${nameOf(key)} plays${o.mic ? ' (a microphone)' : o.file ? ` (${path.basename(String(o.file))})` : ''}${o.from! > 0 ? ` from ${Math.round(o.from! * 10) / 10} s` : ''} at ${dbText(o.gainDb)}${o.loop ? ', looping' : ''}`, { cue: (engine.byId.get(key) || {}).number }); lightFails.delete(key); if (o.file && lostFiles.why(o.file) === 'unreadable') { const f = o.file; setTimeout(() => { const r = engine.running.get(key); if (r && r.file === f) { lostFiles.fine(f); schedulePush(); } }, 2000); } if (!o.mic) { const c: Partial<EngineCue> = engine.byId.get(key) || {}; playlog.started(key, { file: o.file, number: c.number, name: c.name, mode: state.mode }); } const own = ownOf(key); lanesSent.set(key, lanesKey(engine.byId.get(key))); audioCmd(o.mic ? { op: 'play', key, mic: o.mic, gainDb: o.gainDb, bus: o.bus, own, pan: o.pan } : { op: 'play', key, url: fileUrl(o.file), gainDb: o.gainDb, from: o.from, loop: o.loop, exact: o.exact, bus: o.bus, own, rate: o.rate, preservePitch: o.preservePitch, envelope: o.envelope, pan: o.pan, automation: o.automation, speech: own && own.audition ? undefined : speechFor(key, o.file) }); },
       move: (key, o) => audioCmd({ op: 'move', key, ...o }),
       // (a fade's shape goes to the audio window as numbers: how far along it is at 65 evenly spaced moments)
       fade: (key, db, secs, range, shape, from) => (showLog.add('cue', `◢ ${nameOf(key)} ${range === 'voice' ? 'voice band ' : ''}to ${dbText(db)}${secs > 0 ? ` over ${Math.round(secs * 100) / 100} s` : ''}`, { cue: (engine.byId.get(key) || {}).number }), audioCmd({ op: 'fade', key, db, secs, range, ...(shape ? { shape: progressOf(shape, 65, from) } : {}) })),
@@ -866,6 +914,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     clock: { now: () => performance.now() / 1000, clearTimeout,
              setTimeout: (fn, ms) => setTimeout(() => { try { fn(); } catch (err) { log(`[engine] ${(err as Error).stack || err}`); } }, ms) },
     log: (l) => { log(`[cues] ${l}`); engineLine(l); },
+    lost: (cue) => { if (!remoteFile(cue.file)) sayLost(cue, lostFiles.why(cue.file) || 'missing'); },
   });
   // ── overrides: outputs held back for a rehearsal (this computer's choice, kept through a restart, and always shown) ──
   // i18n: {what} is an output: "OSC out", "MIDI out", "Timecode out"; shown in the network monitor
@@ -1161,7 +1210,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       fs.promises.readFile(abs)
         // (no longer wanted by the time it has been read: not sent, or it would be decoded after the `keep` that let it go, and held)
         .then((bytes) => { if (decodeSent.has(f)) audioCmd({ op: 'decode', url: fileUrl(f), file: f, bytes }); })
-        .catch((err) => { decodeSent.delete(f); log(`[audio] cannot read ${f} to decode: ${err.message}`); });
+        .catch((err) => { decodeSent.delete(f); log(`[file] cannot read ${f} to decode: ${err.message}`); });
     }
   }
 
@@ -1218,10 +1267,10 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   }
   function probe() {
     if (!state.audioReady) return;
-    engine.missing.clear();
+    engine.missing.clear(); lostFiles.clear();
     peaks.clear(); speechOf.clear(); kindGuess.clear();
     const files = engine.files().filter((f): f is string => !!f);
-    for (const f of [...files, ...engine.stills()]) { const abs = document.resolveFile(f); if (!abs || !fs.existsSync(abs)) { if (!engine.missing.has(f)) showLog.add('error', `missing file: ${f}`); engine.setMissing(f); } }
+    for (const f of [...files, ...engine.stills()]) { const abs = document.resolveFile(f); if (!abs || !fs.existsSync(abs)) { if (!engine.missing.has(f)) showLog.add('error', `missing file: ${f}`); engine.setMissing(f); lostFiles.gone(f); } }
     // how many channels each sound has, where it is not two (the inspector draws a row of outputs for each)
     state.channels = {};
     for (const f of files) { const n = engine.missing.has(f) ? 0 : routing.wavChannels(document.resolveFile(f)!); if (n && n !== 2) state.channels[f] = n; }
@@ -1348,12 +1397,12 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       }
       case 'duration': trimEndAt(ev.file, ev.secs); if (probeWaits.has(ev.file)) { probeWaits.get(ev.file)!(ev.secs); probeWaits.delete(ev.file); } engine.setDuration(ev.file, ev.secs); break;
       case 'mode': engine.setExact(ev.key, ev.exact); break;
-      case 'decoded': if (ev.error) log(`[audio] could not decode ${ev.file}: ${ev.error}`); break;
-      case 'missing': if (probeWaits.has(ev.file)) { probeWaits.get(ev.file)!(0); probeWaits.delete(ev.file); break; } engine.setMissing(ev.file); log(`[audio] cannot play ${ev.file}`); break;
+      case 'decoded': if (ev.error) log(`[${lostFiles.why(ev.file) ? 'file' : 'audio'}] could not decode ${ev.file}: ${ev.error}`); break;
+      case 'missing': if (probeWaits.has(ev.file)) { probeWaits.get(ev.file)!(0); probeWaits.delete(ev.file); break; } engine.setMissing(ev.file); void lostFiles.failed(ev.file).then(schedulePush); log(`[file] cannot play ${ev.file}`); break;
       case 'ended': playlog.ended(ev.key); engine.audioEnded(ev.key); break;
       case 'where': stage.soundAt(ev); break;
       // (the audio window has dropped it; told again so the two can never disagree about what is sounding)
-      case 'error': playlog.ended(ev.key); showLog.add('error', `${nameOf(ev.key)} cannot be played: ${ev.detail || 'its file cannot be read'}`); log(`[audio] ${ev.key}: ${ev.detail || 'cannot play'} (${ev.url})`); audioCmd({ op: 'stop', key: ev.key }); engine.audioEnded(ev.key); break;
+      case 'error': playlog.ended(ev.key); showLog.add('error', `${nameOf(ev.key)} cannot be played: ${ev.detail || 'its file cannot be read'}`); if (!fileFailed(ev.key, ev.detail)) log(`[audio] ${ev.key}: ${ev.detail || 'cannot play'} (${ev.url})`); audioCmd({ op: 'stop', key: ev.key }); engine.audioEnded(ev.key); break;
       case 'devices': state.devices = ev.list; state.inputs = ev.inputs || []; if (!smoke || devices) state.device = typeof ev.current === 'string' && ev.current ? ev.current : 'default'; watchOutput({ type: 'devices', list: ev.list || [] }); schedulePush(); break;
       case 'sink':
         // (a move made by the watcher, to the default and back, is not the operator's choice: it is not kept as one)
@@ -1638,7 +1687,10 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     const copyFail = (id: string) => { const c = engine.byId.get(id), abs = c && c.file && document.resolveFile(c.file); return abs ? copyFails.get(abs) : null; };
     const noFormat = (id: string) => { const c = engine.byId.get(id); const abs = c && c.picture && c.file && document.resolveFile(c.file); return !!abs && fs.existsSync(abs); };
     const onShare = (id: string) => { const c = engine.byId.get(id); return away && !!c && trust.isRemote(c.file); };
-    const missing: Problem[] = e.problems.filter((p) => /^missing file/.test(p.why)).map((p) => ({ id: p.id, level: 'error', why: onShare(p.id) ? t('its file is on another computer: not opened until you turn on this show’s network features') : copyFail(p.id) ? t('its file cannot be played: it is {why}', { why: copyFail(p.id)! }) : noFormat(p.id) ? t('its file cannot be played here: convert it (the manual says to what)') : t('its file is missing') }));
+    const lostWhy = (id: string) => lostFiles.why(engine.byId.get(id)?.file);
+    const missing: Problem[] = e.problems.filter((p) => /^missing file/.test(p.why)).map((p) => ({ id: p.id, level: 'error', why: onShare(p.id) ? t('its file is on another computer: not opened until you turn on this show’s network features') : copyFail(p.id) ? t('its file cannot be played: it is {why}', { why: copyFail(p.id)! }) : noFormat(p.id) ? t('its file cannot be played here: convert it (the manual says to what)') : lostWhy(p.id) === 'unreadable' ? t('its file cannot be read') : t('its file is missing') }));
+    // (one that is there and could not be read at its last GO: still tried, so the engine does not count it out)
+    for (const id of engine.byId.keys()) if (lostWhy(id) === 'unreadable' && !missing.some((p) => p.id === id)) missing.push({ id, level: 'error', why: t('its file cannot be read') });
     for (const [id, why] of lightFails) if (engine.byId.has(id)) missing.push({ id, level: 'warning', why: t('its last GO did not reach the lighting desk: {why}', { why }) });
     for (const [id, why] of netFails) if (engine.byId.has(id)) missing.push({ id, level: 'warning', why });
     e.lastLoad = (e.playhead && lastLoad.get(e.playhead)) || 0;
@@ -1694,6 +1746,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       // a show from another computer, with its network features off (the title bar's line and its Turn on)
       away,
       sent: hub.monitor().filter((x) => x.dir === 'out').slice(-12).map((x) => ({ at: x.at, message: x.text, to: x.who, ok: x.ok, why: x.why })),
+      // a sound told to go whose file has gone or cannot be read: said in the window until it is put away, or a while
+      fileTrouble: fileTrouble && fileTrouble.until > Date.now() && engine.byId.has(fileTrouble.id) ? { id: fileTrouble.id, file: path.basename(fileTrouble.file), why: fileTrouble.why, more: fileTrouble.more, at: fileTrouble.at } : null,
       notice: state.notice && state.notice.until > Date.now() ? state.notice.text : '',
       noticeAt: state.notice && state.notice.until > Date.now() ? state.notice.at : 0,   // (the page shows whichever was said last: this or its own)
     };
@@ -1702,7 +1756,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   function rigFacts() {
     const label = (id: string) => (state.devices.find((d) => d.id === id) || {}).label || (id === 'default' || !id ? t('this computer’s default output') : String(id));
     const files = new Set<string>(), broken: { id: string; why: string }[] = [];
-    show.walk(document.doc, (c) => { if (c.file) { files.add(c.file); if (engine.missing.has(c.file)) broken.push({ id: c.id, why: t('its file is missing') }); } });
+    show.walk(document.doc, (c) => { if (c.file) { files.add(c.file); if (engine.missing.has(c.file)) broken.push({ id: c.id, why: lostFiles.why(c.file) === 'unreadable' ? t('its file cannot be read') : t('its file is missing') }); } });
     const st = stage.status(), l = lighting.snapshot(), tc = transport.status();
     return {
       saved: { untitled: !document.showDir, dirty: document.dirty, changes: document.dirty ? document.unsaved().length : 0 },
@@ -2194,6 +2248,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         const p = document.proposeDocument(document.doc, { summary: 'The guide for coding agents', author: 'you', files });
         return { proposal: p.id, files: p.files.map((f) => f.path) };
       }
+      case 'file-seen': fileTrouble = null; break;
       case 'import-seen': state.imported = null; break;
       // the report of the QLab import this show was made from, again (File ▸ Import Report…, and Check)
       case 'import-report': if (!document.doc.imported) return { error: t('This show was not imported from QLab.') }; state.imported = document.doc.imported; break;
@@ -2860,6 +2915,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     hub.close();
     lighting.close();
     if (audioWin && !audioWin.isDestroyed()) audioWin.destroy();
+    lostFiles.stop();
     router.stop();
     stage.stop();
   }

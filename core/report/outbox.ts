@@ -30,12 +30,14 @@ export interface OutboxOptions {
   clearTimer?(timer: Timer): void;
   log?: (line: string) => void;
   told?: (out: Flushed) => void;
+  /** each report the service has taken: its submission id and its number */
+  sent?: (submissionId: string, id: number) => void;
 }
 
 const SAFE = /^[A-Za-z0-9_.:-]{8,80}$/;
 const folderOf = (id: string) => id.replace(/:/g, '_');     // (a colon is not allowed in a folder name on Windows)
 
-function createOutbox({ dir, send = sendReport, sendOptions = () => ({}), now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout as (timer: Timer) => void, log = () => {}, told = () => {} }: OutboxOptions) {
+function createOutbox({ dir, send = sendReport, sendOptions = () => ({}), now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout as (timer: Timer) => void, log = () => {}, told = () => {}, sent = () => {} }: OutboxOptions) {
   let timer: Timer | null = null;
   let autoTries = 0;                 // automatic tries since the app opened (at most three)
   let busy: Promise<Flushed> | null = null;
@@ -84,7 +86,7 @@ function createOutbox({ dir, send = sendReport, sendOptions = () => ({}), now = 
   async function sendOne(built: Built) {
     const r = await send(built, sendOptions());
     const id = built.fields.submission_id;
-    if (r.sent) { if (id) remove(id); log(`[report] sent: report ${r.id}${r.created ? '' : ' (it was already there)'}`); }
+    if (r.sent) { if (id) { remove(id); sent(id, r.id!); } log(`[report] sent: report ${r.id}${r.created ? '' : ' (it was already there)'}`); }
     else if (r.held) {
       if (id) put(built, r.retryAfter ? now() + r.retryAfter * 1000 : 0);
       log(`[report] not sent (${r.held}${r.detail ? `: ${r.detail}` : ''}); kept to send later`);

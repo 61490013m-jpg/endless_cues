@@ -128,12 +128,12 @@ function crop(pic: Pic, lang: string, shot: string) {
 
 // ---- the five pictures ----
 const PICTURES: Record<Pic, (s: Session, lang: string) => Promise<string>> = {
-  /** the demo show in Show mode, live: cue 1, LQ1 and cue 2 a second apart; cue 8 GOne and its next section held */
+  /** the demo show in Show mode, live: cue 1 and cue 2 a second apart; cue 8 GOne and its next section held */
   async show(s, lang) {
     await s.start();
     await s.clickText(t(lang, 'Open the demo show')); await sleep(1);
     await s.key('Shift+Cmd+M'); await sleep(1);   // Edit → Show
-    await s.key('Space'); await sleep(1); await s.key('Space'); await sleep(1); await s.key('Space');
+    await s.key('Space'); await sleep(1); await s.key('Space');
     await sleep(6);                                // cue 2 fades the others over 4 s
     await s.click(300, (await s.cue(8)).y); await s.key('Space'); await sleep(1);
     await s.key('L');                              // hold the next loop

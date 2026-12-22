@@ -106,7 +106,14 @@ picture before it is sent and remove it.
   "errors": ["the last few error messages the app itself logged, at most 20, each at most 500 characters"],
   "issue": "the one error line the app offered to report (\"Something went wrong. Report it?\"), at most 500 characters",
   "show_log": ["the show log's last lines, only if the person ticked it: times, cue numbers and what happened, every cue and file name replaced; at most 150"],
-  "show_name": "only if the person ticked “include my show's name”"
+  "show_name": "only if the person ticked “include my show's name”",
+  "features": {                            // only if the person ticked “which features this show uses”: counts, no names
+    "cues": { "audio": 12, "fade": 9, "group": 3 },   // how many cues of each type
+    "engine": "web",                       // web or native: the audio engine in use
+    "imported_qlab": true                  // whether the show was made from a QLab workspace
+  },
+  "closed_unexpectedly": true,             // only on a report sent from “Endless Cues closed unexpectedly. Send a report?”
+  "earlier_errors": ["the error messages the app logged before it closed, only on such a report: at most 20, each at most 500 characters; the person sees them and can leave them out"]
 }
 ```
 
@@ -143,9 +150,12 @@ later; it does not retry on its own more than section 2 says.
 - `context.view` is free text naming what was on screen: `cue list`, `rig`, `live`, or `settings: <page>`, with
   ` + <name> drawer` when a drawer was open. `context.audio` may carry `"ok": false` when the output had failed.
 - Every string in `context` the app wrote (the error lines, the output's name) is scrubbed before it is shown or
-  sent: the home folder becomes `~` and what follows it only the file's name (`~/…/show.json`), the user's login
-  name `<user>`, a network address `<address>`, an email `<email>`, anything shaped like a key or token `<key>`. What
-  the person typed is sent as they typed it.
+  sent: a file's path, wherever it is, becomes only the file's name (`~/…/show.json` in the home folder,
+  `…/rain.wav` elsewhere), or `<path>` where its end cannot be told; a show's own folder `<show>.ecshow`; the user's
+  login name `<user>`, a network address `<address>`, an email `<email>`, anything shaped like a key or token
+  `<key>`. What the person typed is sent as they typed it.
+- The screenshot shows whatever the window showed, the show's name and its cues' names among it. The form says so
+  beside the box that leaves it out.
 - A report kept on disk is tried again about 30 s after the app next opens; that counts as the first of section 2's
   three automatic tries. Pressing Send sends the new report and every one waiting, whatever their `retry_after`
   (a person asking is not a loop). One the service refuses with a `4xx` other than `429` is moved aside, never
@@ -153,6 +163,32 @@ later; it does not retry on its own more than section 2 says.
 - Sending again after a failure reuses the `submission_id`, even if the person changed the words in between: if
   the first attempt did in fact arrive, the service keeps the first words. Rare (the app saw no answer), and the
   safe way round.
+
+### 3.1 What became of a report
+
+`POST /v1/reports/status` · no account needed · `application/json`
+
+```json
+{ "client_id": "6f1c2a9e-…", "submission_ids": ["0b7d…", "91c4…"] }
+```
+
+`client_id` as in section 3, and 1 to 50 `submission_ids` of reports that install sent. The two together, both
+random and known only to that install, are what lets it ask.
+
+```
+200 { "reports": [ { "submission_id": "0b7d…", "id": 42, "status": "fixed", "fixed_in": "0.3.1" } ] }
+```
+
+- `status`: `open`, `in_progress`, `fixed` or `wont_fix`. `fixed_in`: the version it was fixed in, or `null`.
+- One the service does not know under that `client_id` is absent from the list; it is not an error. The words, the
+  picture, the email and the owner's note are never in the answer.
+- `400 bad_client_id`, `400 bad_submission_ids` (not a list, empty, over 50, or one of the wrong shape), `429` past
+  60 an hour from one address.
+
+**How the app does it.** It keeps, on that computer, the `submission_id` and number of each report it has sent, not
+their words. While any of them is `open` or `in_progress` it asks at most once a day, only in Edit mode with nothing
+playing, and only while “Check for updates automatically” is on; an app that has sent no report never asks. Any
+failure is silent and waits for the next day. When a report has become `fixed` the app says so once.
 
 ## 4. Accounts
 
@@ -254,7 +290,7 @@ admin changes it, and its pictures as `attachments`.
 |---|---|
 | `GET /v1/admin/reports?status=open,in_progress&category=bug&source=email&limit=50&offset=0` | Newest first. `status` is one, several comma-separated, or `all` (the default); `source` is `app` or `email` (both when left out); `limit` at most 200. `{ "items": [ … ], "total": 12, "counts": { "open": 9, "in_progress": 2, "fixed": 1, "wont_fix": 0 } }`. Items have everything but `context` (a `summary` instead) and `has_screenshot`, `has_thumbnail`, `source`, `subject` (`null` for `app`) and `attachments` (`[ { "n": 1, "name": "rig.png", "content_type": "image/png", "bytes": 48213 } ]`, empty for `app`). |
 | `GET /v1/admin/reports/<id>` | One in full, `context` included. |
-| `PATCH /v1/admin/reports/<id>` `{ "status": "fixed", "note": "Fixed in 0.2.1.", "category": "idea" }` | Any of the three. Statuses: `open`, `in_progress`, `fixed`, `wont_fix`. Categories: `bug`, `idea`, `other`. Returns the report. |
+| `PATCH /v1/admin/reports/<id>` `{ "status": "fixed", "fixed_in": "0.3.1", "note": "Fixed the fade.", "category": "idea" }` | Any of the four. Statuses: `open`, `in_progress`, `fixed`, `wont_fix`. Categories: `bug`, `idea`, `other`. `fixed_in`: a version of at most 40 characters, or `null` to take it off; the person's app is told it (section 3.1), the note never. Returns the report. |
 | `GET /v1/admin/reports/<id>/screenshot[?thumb=1]` | `image/webp` (the thumbnail falls back to the picture). Served with `nosniff` and a sandboxing CSP. |
 | `GET /v1/admin/reports/<id>/attachments/<n>` | One picture of an `email` report: `image/png`, `image/jpeg`, `image/gif` or `image/webp`, as its own first bytes say. Served the same way. |
 
@@ -262,6 +298,8 @@ admin changes it, and its pictures as `attachments`.
 
 - **Reports**: what the person typed, the context above, the screenshot they saw, their app version and system,
   and an email address only if they gave one. Kept until the owner deletes them. Read only by the owner.
+- **Asking what became of a report** (section 3.1) sends the install's id and the reports' ids, and nothing else.
+  Nothing about the asking is kept.
 - **Emails forwarded by the owner**: when someone writes to the owner about the app by email, he may forward the
   message to the service, where it is kept as a report: its subject and words, the writer's address and name, and
   any pictures attached. The service's feedback address keeps mail from the owner only; anything else sent to it
@@ -270,7 +308,9 @@ admin changes it, and its pictures as `attachments`.
   hour or a day, deleted after three days.
 - **Accounts**: the email address, when it was made and last signed in, each computer's name and last use (to the
   hour). Tokens only as SHA-256 hashes.
-- **Email** is sent through Cloudflare Email Service for sign-in links only. No newsletters from this.
+- **Email** is sent through Cloudflare Email Service for sign-in links, and to the owner to say that reports have
+  arrived (their numbers, kinds, versions and systems, never their words, pictures or addresses). No newsletters
+  from this.
 - **No logs of content.** The service writes no request or response body, token, email address or network address
   to any log; Workers Logs are off. A test fails if a report's or an email's words or an address appear in the
   console.

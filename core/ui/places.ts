@@ -21,7 +21,7 @@ import * as show from '../show/show';
 import type { Cue, ShowDoc } from '../show/types';
 import { t } from '../i18n/i18n';
 
-/** One thing the window does before a place is on screen (`do`: cues | select | tab | more | settings | reveal). */
+/** One thing the window does before a place is on screen (`do`: cues | select | tab | more | settings | reveal | mixer). */
 export interface PlaceStep { do: string; cue?: string; types?: string[]; tab?: string; section?: string }
 /** A place as the table says it. */
 export interface PlaceDef {
@@ -81,8 +81,8 @@ const FIXED: Record<string, PlaceDef | undefined> = {
   audition: { label: 'Audition', sel: '[data-audition]', steps: [{ do: 'cues' }, { do: 'select' }] },
   // the right column
   'active-cues': { label: 'Active cues', sel: '[data-active-head]' },
-  mixer: { label: 'The mixer', sel: '[data-mixer]' },
-  master: { label: 'The master fader', sel: '[data-mixer] .strip.master' },
+  mixer: { label: 'The mixer', sel: '[data-mixer]', steps: [{ do: 'mixer' }] },
+  master: { label: 'The master fader', sel: '[data-mixer] .strip.master', steps: [{ do: 'mixer' }] },
   'network-panel': { label: 'Network, in the side panel', sel: '[data-side-network]', fallback: 'more-menu', absent: 'It is shown once ⋯ ▸ Network in the Side Panel is ticked.' },
   resident: { label: 'The assistant in the side panel', sel: '[data-resident]', absent: 'It is hidden on this computer (Settings ▸ Assistant).' },
   // the footer

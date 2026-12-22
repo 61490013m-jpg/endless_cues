@@ -6,6 +6,10 @@
  *     that was showing is hidden, and a download under way is stopped (it starts again from Download).
  *   - A check is one GET of the feed's file (latest-mac.yml): once a day by itself while "Check for updates
  *     automatically" is on, and whenever the person asks (Help ▸ Check for Updates…).
+ *   - What a check says (its User-Agent, `agentOf`): the app's version; and a check made by itself also says roughly
+ *     how many days the app has been used here (1, 2-5, 6+). No id, and nothing else. The days are counted in this
+ *     computer's config.json while the automatic check is on, up to 6 and no further; the number itself stays here.
+ *     A download says neither.
  *   - Nothing is downloaded until the person presses Download, and nothing is installed until they quit or press
  *     Restart now. The app never quits by itself to install.
  *   - "Test versions" reads another feed (…/test/), so a version can be tried before everyone is offered it.
@@ -25,14 +29,18 @@ const TEST_FEED = `${FEED}test/`;
 const DAY = 24 * 3600e3;
 const RETRY = 3600e3;             // an automatic check that failed (no connection, most often) is tried again an hour later
 
+/** How many different days the app has been used on this computer (it stops at 6), and the last one counted. */
+export interface DaysUsed { n: number; last: string }
 /** This computer's update settings, as settingsOf reads them. */
 export interface UpdateSettings { auto: boolean; test: boolean; lastCheck: number }
 /** What config.json keeps: `updates` is the part this file reads and writes. */
-export interface UpdateConfig { updates?: Partial<UpdateSettings> }
+export interface UpdateConfig { updates?: Partial<UpdateSettings> & { days?: DaysUsed; seen?: string } }
 /** A download's cancellation token. */
 export interface UpdateToken { cancel(): void }
 /** What the controller needs of an updater (electron-updater's autoUpdater, or a stand-in). */
 export interface Updater {
+  /** what the next requests say of themselves (electron-updater sends them with the feed's request, and with a download) */
+  requestHeaders?: Record<string, number | string | string[] | undefined> | null;
   on(event: string, fn: (...args: any[]) => void): unknown;
   setFeedURL(feed: { provider: 'generic'; url: string; channel?: string }): unknown;
   checkForUpdates(): Promise<unknown>;
@@ -78,7 +86,7 @@ function compareVersions(a: string, b: string) {
 }
 
 /** What a copy that cannot install over itself is given for an updater: it reads the feed's version, and that is all. */
-export interface FeedReaderOptions { version: string; file: string; get: (url: string) => Promise<string | null> }
+export interface FeedReaderOptions { version: string; file: string; get: (url: string, headers: Record<string, string>) => Promise<string | null> }
 /**
  * An updater that only looks: one GET of the feed's file, its `version:` compared with this one. It downloads
  * nothing and installs nothing (downloadUpdate refuses, quitAndInstall does nothing): for a .deb install, whose
@@ -90,10 +98,11 @@ function feedReader({ version, file, get }: FeedReaderOptions) {
   let url = '';
   const reader = {
     installs: false as const,
+    requestHeaders: null as Record<string, string> | null,
     on(event: string, fn: (...a: any[]) => void) { fns.set(event, [...(fns.get(event) || []), fn]); return reader; },
     setFeedURL(feed: { url: string }) { url = feed.url.replace(/\/*$/, '/'); },
     async checkForUpdates() {
-      const text = await get(url + file);
+      const text = await get(url + file, reader.requestHeaders || {});
       if (text == null) throw new Error(`ERR_UPDATER_CHANNEL_FILE_NOT_FOUND: ${url}${file}`);
       const offered = (/^version:\s*['"]?([^'"\s]+)/m.exec(text) || [])[1];
       if (!offered) throw new Error(`${url}${file} names no version`);
@@ -117,6 +126,19 @@ function feedFor(settings: { test?: boolean }, env: { EC_UPDATE_FEED?: string } 
 function settingsOf(config: UpdateConfig | null | undefined): UpdateSettings {
   const u: Partial<UpdateSettings> = (config && config.updates) || {};
   return { auto: u.auto !== false, test: u.test === true, lastCheck: Number(u.lastCheck) || 0 };
+}
+
+const DAYS_MAX = 6;
+/** The day it is here, as YYYY-MM-DD (local time). */
+function localDay(now: number) { const d = new Date(now), two = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; }
+/** The days used with today in them, or the same object when there is nothing to add. */
+function dayCounted(days: DaysUsed | undefined, today: string): DaysUsed {
+  if (days && (days.n >= DAYS_MAX || days.last === today)) return days;
+  return { n: Math.min(DAYS_MAX, (days ? Number(days.n) || 0 : 0) + 1), last: today };
+}
+/** What a check says of itself: `EndlessCues/<version>`, and with days `(days 1)`, `(days 2-5)` or `(days 6+)`. */
+function agentOf(version: string, days?: number) {
+  return `EndlessCues/${version}${days ? ` (days ${days >= DAYS_MAX ? '6+' : days > 1 ? '2-5' : '1'})` : ''}`;
 }
 
 /** Whether anything about updates may happen now: Edit mode, and nothing playing. */
@@ -187,7 +209,14 @@ function createUpdates({ updater, token = () => null, mode = () => 'edit', sound
   };
   const view = (): UpdateView => ({ ...state, visible: !state.hidden && ['available', 'downloading', 'ready'].includes(state.step), ...(installs ? {} : { page }) });
   const settings = () => settingsOf(getConfig());
-  const keep = (change: Partial<UpdateSettings>) => saveConfig({ updates: { ...((getConfig() || {}).updates || {}), ...change } });
+  const keep = (change: NonNullable<UpdateConfig['updates']>) => saveConfig({ updates: { ...((getConfig() || {}).updates || {}), ...change } });
+
+  /** Today counted among the days used (only while the automatic check, which says it, is on). */
+  function countDay() {
+    if (!enabled || !settings().auto) return;
+    const was = ((getConfig() || {}).updates || {}).days, days = dayCounted(was, localDay(now()));
+    if (days !== was) keep({ days });
+  }
 
   function point() {
     const url = feedFor(settings(), env);
@@ -236,7 +265,10 @@ function createUpdates({ updater, token = () => null, mode = () => 'edit', sound
     set({ step: 'checking', hidden: false });
     try {
       point();
-      await updater.checkForUpdates();
+      if (!asked) countDay();
+      const days = ((getConfig() || {}).updates || {}).days;
+      updater.requestHeaders = { 'User-Agent': agentOf(version, !asked && days ? days.n : undefined) };
+      try { await updater.checkForUpdates(); } finally { updater.requestHeaders = null; }      // (a download says nothing of this)
       keep({ lastCheck: now() });
       if ((state.step as UpdateStep) === 'checking') set({ step: 'idle' });         // (an updater that answered nothing)
       return { ok: true, step: state.step, version: state.version };
@@ -297,6 +329,7 @@ function createUpdates({ updater, token = () => null, mode = () => 'edit', sound
       return;
     }
     set({ hidden: false });
+    countDay();
     if (state.step === 'idle' && due(settings(), now()) && now() - lastTry >= RETRY) check();
   }
 
@@ -315,9 +348,9 @@ function createUpdates({ updater, token = () => null, mode = () => 'edit', sound
     return { ok: true, ...settingsOf(getConfig()) };
   }
 
-  return { check, download: get, later, restart, tick, configure, state: view, settings };
+  return { countDay, check, download: get, later, restart, tick, configure, state: view, settings };
 }
 
 export type Updates = ReturnType<typeof createUpdates>;
 
-export { createUpdates, feedFor, feedFile, feedReader, compareVersions, settingsOf, quiet, due, said, FEED, TEST_FEED, PAGE, DAY };
+export { createUpdates, agentOf, dayCounted, localDay, feedFor, feedFile, feedReader, compareVersions, settingsOf, quiet, due, said, FEED, TEST_FEED, PAGE, DAY };

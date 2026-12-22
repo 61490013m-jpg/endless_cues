@@ -11,6 +11,7 @@
  * user's name, an address or a key has been through `scrubber` first.
  */
 import { t } from '../i18n/i18n';
+import { reducePaths } from './paths';
 
 const ENDPOINT = 'https://api.endlesscues.com/v1/reports';
 
@@ -42,11 +43,16 @@ export interface About {
   view?: string; mode?: string; selected?: { number?: string; type?: string } | null; cueCount?: number;
   audio?: { device?: string; sampleRate?: number; ok?: boolean } | null; locale?: string; log?: unknown[];
   issue?: string | null; includeShowName?: boolean; showName?: string;
+  /** the sitting before this one, when it closed unexpectedly: its log's lines (core/report/sitting.ts) */
+  earlier?: unknown[] | null;
 }
+/** Which features a show uses, as counts and never a name: `context.features`, only when the person ticks it. */
+export interface Features { cues: Record<string, number>; engine: 'web' | 'native'; imported_qlab: boolean }
 /** The `context` field, before it is written as JSON. */
 export interface Context {
   view?: string; mode?: string; selected_cue?: { number: string; type: string }; cue_count?: number;
   audio?: { device?: string; sample_rate?: number; ok?: boolean }; locale?: string; errors?: string[]; issue?: string; show_name?: string;
+  features?: Features; closed_unexpectedly?: boolean; earlier_errors?: string[];
 }
 /** What an answer means for the app (outcomeOf). `kept`: the outbox has it on disk for later. */
 export interface Outcome {
@@ -67,8 +73,8 @@ function osName(platform: string, version?: string, arch?: string) {
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * A function that takes the personal out of a line of text: this computer's home folder (and any other user's
- * folder) becomes `~`, the user's own name `<user>`, a network address `<address>`, an email `<email>`, and anything
+ * A function that takes the personal out of a line of text: a path becomes its file's name (core/report/paths.ts),
+ * a home folder `~`, the user's own name `<user>`, a network address `<address>`, an email `<email>`, and anything
  * that looks like a key or token `<key>`. Used on everything in `context` the app wrote (error lines, the audio
  * output's name), never on what the person typed themselves.
  */
@@ -79,12 +85,10 @@ function scrubber({ home = '', user = '' } = {}): Scrub {
   // (a name of one or two letters would eat ordinary words: such a name is left to the folder rules above)
   const userRe = user && user.length >= 3 ? new RegExp(`(?<![A-Za-z0-9])${escapeRe(user)}(?![A-Za-z0-9])`, 'gi') : null;
   return (text) => {
-    let t = String(text == null ? '' : text);
+    let t = reducePaths(String(text == null ? '' : text), home);
     if (homeRe) t = t.replace(homeRe, '~');
     t = t.replace(/(?:[A-Za-z]:)?[\\/](?:Users|home|Documents and Settings)[\\/][^\\/\s"'`:]+/gi, '~')
-      .replace(/file:\/\/~/g, '~')
-      // (what is left of a path under a home folder is only its file's name: the folders could name a show)
-      .replace(/~[\\/][^\s"'`]*/g, (p) => { const parts = p.split(/[\\/]/); return parts.length > 2 ? `~/…/${parts[parts.length - 1]}` : p; });
+      .replace(/file:\/\/~/g, '~');
     if (userRe) t = t.replace(userRe, '<user>');
     return t
       .replace(/\bBearer\s+\S+/gi, 'Bearer <key>')
@@ -97,9 +101,13 @@ function scrubber({ home = '', user = '' } = {}): Scrub {
   };
 }
 
+// (not errors, though their words may say so: a GO's line is the cue's name; the assistant's and an agent's lines
+// are what they read of the show, but for the assistant's own failures)
+const GOES = /\[cues\] GO |\[agent\]|\[assistant\] (?!error|not answered)/;
+
 /** Of the app's own log, the lines that say something went wrong: the last `LIMITS.errors`, each cut, each scrubbed. */
 function errorLines(lines: unknown[] | null | undefined, scrub: Scrub) {
-  const bad = (lines || []).filter((l) => /\b(error|uncaught|could not|cannot|failed|exception|refused)\b|\[page\]/i.test(String(l)));
+  const bad = (lines || []).filter((l) => !GOES.test(String(l)) && /\b(error|uncaught|could not|cannot|failed|exception|refused)\b|\[page\]/i.test(String(l)));
   return bad.slice(-LIMITS.errors).map((l) => scrub(String(l)).slice(0, LIMITS.errorLength));
 }
 
@@ -126,6 +134,11 @@ function makeContext(about: About = {}, scrub = scrubber()) {
   if (errors.length) out.errors = errors;
   // (the line the status bar offered to report, when the form was opened from there: core/report/issues.ts)
   if (about.issue) out.issue = scrub(String(about.issue)).slice(0, LIMITS.errorLength);
+  if (about.earlier) {
+    out.closed_unexpectedly = true;
+    const before = errorLines(about.earlier, scrub);
+    if (before.length) out.earlier_errors = before;
+  }
   if (about.includeShowName && about.showName) out.show_name = String(about.showName).slice(0, 200);
   // (within 64 KB as text: the oldest errors go first)
   while (out.errors && JSON.stringify(out).length > LIMITS.context) { out.errors.shift(); if (!out.errors.length) delete out.errors; }

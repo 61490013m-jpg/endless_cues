@@ -32,6 +32,7 @@ import { showFolderFrom } from '../../core/show/picked';
 import { createReports } from './report';
 import { createAppUpdates } from './updates';
 import type { ReportCommand, Reports } from './report';
+import { createSitting } from '../../core/report/sitting';
 import type { UpdateCommand } from './updates';
 import type { UpdateConfig } from '../../core/update/updates';
 
@@ -339,6 +340,8 @@ let win: BrowserWindow | null = null;
 // (made as the app is ready, before any window or menu that uses them)
 let host!: Host;
 let assistant!: Assistant;
+// whether the last sitting ended as it should (core/report/sitting.ts); a test run neither leaves a marker nor reads one
+const sitting = TEST ? null : createSitting({ dir: app.getPath('userData'), version: VERSION });
 let reports!: Reports;            // Report a problem (app/main/report.ts)
 let updates: Updates | null = null;               // new versions (app/main/updates.ts)
 let quitAskedAt = 0;
@@ -682,6 +685,7 @@ function buildMenu() {
       { label: t('Manual (endlesscues.com)'), click: () => { if (!TEST) shell.openExternal('https://endlesscues.com/docs/'); } },
       // (no key: there is no conventional one, and a key pressed by accident would take a picture of the show)
       { label: t('Report a Problem…'), click: send('report') },
+      { label: t('What’s New…'), click: send('whats-new') },
       { label: t('Check for Updates…'), click: () => { if (updates) updates.check(); } },
       // (macOS has About in the app's own menu; Windows and Linux have no such menu)
       ...(MAC ? [] : [{ type: 'separator' }, { role: 'about', label: t('About {name}', { name: app.name }) }] satisfies Item[]),
@@ -691,6 +695,7 @@ function buildMenu() {
 
 app.whenReady().then(async () => {
   if (!FIRST) return;
+  const unended = sitting ? sitting.begin() : null;         // (before anything is logged: the log may be put aside)
   loadConfig();
   applyLanguage();
   if (TEST) { app.dock && app.dock.hide(); }
@@ -735,7 +740,7 @@ app.whenReady().then(async () => {
   // a word from one of this show's windows to the others (the selection, for an inspector in a window of its own)
   ipcMain.on('ec-relay', (e, m: Relay) => { for (const w of everyWindow()) if (w.webContents !== e.sender) w.webContents.send('ec-relay', m); });
   // Report a problem: nothing is sent until the person presses Send in the form
-  reports = createReports({ app, mainWindow: () => win, host, getConfig: () => config, saveConfig, log, logLines: () => logLines.slice(-400), version: VERSION, test: TEST, notice: (t, ms) => host.notice(t, ms) });
+  reports = createReports({ app, mainWindow: () => win, host, getConfig: () => config, saveConfig, log, logLines: () => logLines.slice(-400), version: VERSION, test: TEST, unended, notice: (t, ms) => host.notice(t, ms) });
   ipcMain.handle('ec-app', async (_e, c: AppCommand) => {
     if (c && /^report-/.test(String(c.op))) return reports.handle(c as ReportCommand);
     if (c && /^update-/.test(String(c.op))) return updates!.handle(c as UpdateCommand);
@@ -836,7 +841,7 @@ app.whenReady().then(async () => {
     install: (updater) => { quitDecided = true; quitting = true; if (host) host.stage.quitting(); updater.quitAndInstall(true, true); },
     // (a .deb install: its button opens the download page; its check is one GET of the feed's file)
     open: (url) => { if (!TEST) shell.openExternal(url); },
-    get: async (url) => { const r = await net.fetch(url, { cache: 'no-store' }); return r.ok ? r.text() : null; } });
+    get: async (url, headers) => { const r = await net.fetch(url, { cache: 'no-store', headers }); return r.ok ? r.text() : null; } });
 
   host.start();
   syncBridge();
@@ -906,9 +911,12 @@ app.on('before-quit', (e) => {
   host.notice(MAC ? t('Sound is playing. Press ⌘Q again to quit.') : t('Sound is playing. Quit again to quit.'), 3000);
 });
 app.on('before-quit', (e) => { if (!e.defaultPrevented) { quitting = true; if (host) host.stage.quitting(); } });
-app.on('will-quit', () => { if (bridge) bridge.stop(); if (updates) updates.stop(); if (host) host.stop(); });
-for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { if (bridge) bridge.stop(); if (host) host.stop(); app.exit(0); });
+app.on('will-quit', () => { if (sitting) sitting.end(); if (reports) reports.stop(); if (bridge) bridge.stop(); if (updates) updates.stop(); if (host) host.stop(); });
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { if (sitting) sitting.end(); if (bridge) bridge.stop(); if (host) host.stop(); app.exit(0); });
 app.on('window-all-closed', () => app.quit());
+// (Windows ends a session without asking the app to quit: the window is told, and that is a proper end)
+app.on('browser-window-created', (_e, w) => { if (process.platform === 'win32') w.on('session-end', () => { if (sitting) sitting.end(); }); });
+app.on('child-process-gone', (_e, d) => { if (!quitting && d.reason !== 'clean-exit') log(`[main] the ${d.name || d.type} process died (${d.reason}, ${d.exitCode})`); });
 // a show opened from the desktop (double-clicked, or dropped on the app's icon): a folder ….ecshow, or the show.json in it
 let openWhenReady: string | null = null;
 function openFromDesktop(p: string) {

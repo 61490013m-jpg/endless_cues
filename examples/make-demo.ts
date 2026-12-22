@@ -106,6 +106,8 @@ function makeDemo(dir: string) {
   const th = thunder(); writeWav(path.join(media, 'thunder.wav'), th.L, th.R);
   const be = bell(); writeWav(path.join(media, 'bell.wav'), be.L, be.R);
 
+  // (the first GOs each do something heard: a press that seems to do nothing is a poor first minute, so the lighting
+  // desk's cues go inside the groups that sound)
   let doc = show.newShow(t('Demo show'));
   doc.notes = t('A small show that uses most of what Endless Cues does. Press Space.');
   doc.lists[0].name = t('Main');
@@ -115,14 +117,14 @@ function makeDemo(dir: string) {
   doc = applyOps(doc, [
     { op: 'cue.add', ref: 'pre', cue: { type: 'audio', number: '1', name: t('Preshow underscore'), file: 'media/underscore.wav', bus: 'music', gainDb: -8, loop: true, fadeIn: 3,
       notes: t('House open. The underscore loops until Scene 1.'), color: 'blue', markers: u.markers, loops: u.loops, beats: u.beats, downbeats: u.downbeats } },
-    // i18n: the auditorium lights going to half, a Light cue's name in the demo show
-    { op: 'cue.add', cue: { type: 'light', number: 'LQ1', name: t('House to half'), lightCue: '1' } },
     { op: 'cue.add', ref: 's1', cue: { type: 'group', number: '2', name: t('Scene 1 — the storm arrives'), fadeOthers: 4, color: 'green',
       notes: t('One GO: the preshow fades out, rain in, a bell two seconds later, and the desk is told.'),
       children: [
         { type: 'audio', ref: 'rain', name: t('Rain'), file: 'media/rain.wav', bus: 'effects', gainDb: -6, loop: true, fadeIn: 2 },
         { type: 'audio', name: t('Bell'), file: 'media/bell.wav', bus: 'effects', gainDb: -4, preWait: 2 },
         { type: 'network', name: t('Desk: storm look'), patch: 'desk', message: '/eos/cue/1/2/fire' },
+        // i18n: the auditorium lights going to half, a Light cue's name in the demo show
+        { type: 'light', name: t('House to half'), lightCue: '1' },
       ] } },
     { op: 'cue.add', cue: { type: 'group', number: '3', name: t('Thunder (rain ducks under it)'), color: 'orange',
       notes: t('On “…and the sky answered.”'),

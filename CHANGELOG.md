@@ -21,6 +21,17 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+- **A missing sound says which cue and which file.** A sound whose file goes missing or can't be read while a show is open says so at its GO ("Cue 5: bell.wav is missing"), with a button to find it. The cue is marked at once, and the mark goes when the file is back.
+- **An easier first launch.** It points to the demo show, whose first GOs now each play something, and an empty cue list says which keys are GO and Panic. (A demo you have already opened keeps its old order.)
+- **Selecting a sound opens its Audio tab.** The tab you choose is remembered for each type of cue.
+- **The mixer folds to its heading**, and still says when the output is muted, the Master is down or a bus is silent.
+- **Reports say who reads them, and what became of them.** The form has a note from Jeshua. A sent report shows its number, and the app tells you once when it is fixed; Settings ▸ About lists the reports you sent.
+- **After a crash, the app offers a report.** "Endless Cues closed unexpectedly. Send a report?" waits in the status bar in Edit mode, with the errors from before it closed. You see them first, and nothing is sent unless you press Send.
+- **Fixed: a report's error lines could carry folder names**, where a folder had a space in its name or was outside your home folder. Only the file's name goes now.
+- **The report form says the picture shows your show's and cues' names**, and can include which features the show uses, as counts (off until ticked).
+- **What's new, in the app.** After an update, a line in the title bar says so once, in Edit mode, and opens what changed. Help ▸ What's New… shows it any time, with no connection.
+- **The daily update check says two things:** the app's version, and roughly how many days you've used it (1, 2–5 or 6+). No ID, and nothing about you or your show. Settings ▸ General ▸ Check for updates automatically turns it off; a check you ask for says the version alone.
+- The app's log no longer grows for ever.
 
 ## 0.3.0-beta.2 · 2026-12-15
 - **The demo show in your language.** File ▸ Open the Demo Show makes it in the app's language: its cue names, notes, list and buses.

@@ -461,7 +461,13 @@ export interface InspectorProps {
   reveal?: (id: string) => void; say?: (text: string, bad?: boolean) => void; openSettings?: (section: string) => void;
 }
 export function Inspector({ s, info, selected, byId, pending, focus, reveal, say, openSettings }: InspectorProps) {
-  const [tab, setTab] = useState('basics');
+  // The tab chosen, for each type of cue: a sound opens on its own tab (what it is played at, and its waveform) and
+  // anything else on Basics, until a person chooses another, which then stays for that type. Triggers, once chosen,
+  // stays from one type to the next (keys given to a run of cues), until another tab is.
+  const [chosen, setChosen] = useState<{ triggers: boolean; by: Record<string, string> }>({ triggers: false, by: {} });
+  const kindNow = useRef('*');
+  kindNow.current = selected.length && selected.every((c) => c.type === selected[0].type) ? selected[0].type : '*';
+  const setTab = (id: string) => { const k = kindNow.current; setChosen((was) => (id === 'triggers' ? { ...was, triggers: true } : { triggers: false, by: { ...was.by, [k]: id } })); };
   const [more, setMore] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   // where each tab was scrolled to, by cue type: the next cue of the same type opens its tab at the same place
@@ -490,7 +496,7 @@ export function Inspector({ s, info, selected, byId, pending, focus, reveal, say
     return () => window.removeEventListener('ec-reveal', on);
   }, []);
   // (a new selection, or a tab chosen: the body is drawn new and opens where that tab was last left for that type)
-  useLayoutEffect(() => { const b = body.current; if (b && b.dataset.place) b.scrollTop = scrolled.current[b.dataset.place] || 0; }, [selected.map((c) => c.id).join(), tab]);
+  useLayoutEffect(() => { const b = body.current; if (b && b.dataset.place) b.scrollTop = scrolled.current[b.dataset.place] || 0; }, [selected.map((c) => c.id).join(), chosen]);
   const type = selected.length && selected.every((c) => c.type === selected[0].type) ? selected[0].type : null;
   const def: TypeDef | null = type ? info.types[type] : null;
   const tabs: [string, string][] = [['basics', t('Basics')]];
@@ -503,7 +509,8 @@ export function Inspector({ s, info, selected, byId, pending, focus, reveal, say
   const trigCount = trigFields.filter((f) => f.key !== 'secondTrigger' && f.key !== 'secondOnRelease').filter((f) => selected.some((c) => c[f.key] !== undefined && c[f.key] !== '')).length;
   // (a section heading never plays: nothing can start it)
   if (!(def && def.heading)) tabs.push(['triggers', trigCount ? t('Triggers ({n})', { n: trigCount }) : t('Triggers')]);
-  const cur = tabs.some((x) => x[0] === tab) ? tab : 'basics';
+  const has = (id: string | undefined) => tabs.some((x) => x[0] === id), own = chosen.by[type || '*'];
+  const cur = chosen.triggers && has('triggers') ? 'triggers' : own && has(own) ? own : type === 'audio' && has('type') ? 'type' : 'basics';
   if (!selected.length) return html`<div class="inspector" data-inspector><div class="tabs"><button class="on">${t('Inspector')}</button></div><div class="nothing">${t('Select a cue.')}</div></div>`;
   const probs: { id: string; level: string; why: string }[] = s.problems.filter((p: { id: string }) => selected.some((c) => c.id === p.id));
   // (a field with a `when` shows only while the field it depends on has one of those values: a playlist's settings)

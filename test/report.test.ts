@@ -10,6 +10,8 @@ import * as http from 'http';
 import type { AddressInfo } from 'net';
 import * as R from '../core/report/report';
 import { createOutbox } from '../core/report/outbox';
+import { createSitting, MAX_LOG } from '../core/report/sitting';
+import { createSent } from '../core/report/sent';
 import type { Built, ReportInput, SendOptions } from '../core/report/report';
 
 /** A report built, as these tests read it: its fields and files, or the error it was refused with. */
@@ -211,4 +213,104 @@ test('a report the service refuses is set aside, not tried again by itself, and 
   assert.equal(box.waiting(), 0);
   assert.ok(fs.existsSync(path.join(dir, 'refused', 's-0001-abcdef', 'report.json')), 'kept aside');
   await svc.close();
+});
+
+test('a path in an error line is only its file’s name, wherever the file is and whatever its folders are called', () => {
+  const scrub = R.scrubber({ home: '/Users/anna', user: 'anna' });
+  const cases: [string, string][] = [
+    ['[cues] could not read /Users/anna/Shows/Hamlet/media/x.wav', '[cues] could not read ~/…/x.wav'],
+    ['[cues] could not read /Users/anna/My Secret Show/media/Ghost speech Tom Smith.wav', '[cues] could not read ~/…/Ghost speech Tom Smith.wav'],
+    ['could not read /Volumes/Smith Theatre/Hamlet.ecshow/media/x.wav', 'could not read …/x.wav'],
+    ['could not read D:\\Shows\\My Hamlet\\x.wav: no such file', 'could not read …/x.wav: no such file'],
+    ['could not read D:/Shows/My Hamlet/x.wav', 'could not read …/x.wav'],
+    ['\\\\nas\\Shows Q\\Hamlet\\x.wav failed', '…/x.wav failed'],
+    ['cannot play (file:///Volumes/Smith%20Theatre/Hamlet/x%20y.wav)', 'cannot play (…/x y.wav)'],
+    ['cannot play file:///Volumes/Smith Theatre/Hamlet/x.wav', 'cannot play …/x.wav'],
+    ['ENOENT: no such file or directory, open \'/Volumes/Tom\'s Drive/Hamlet Q/a b.wav\' (retry)', 'ENOENT: no such file or directory, open \'…/a b.wav\' (retry)'],
+    ['copy /a b/c.wav to /d e/f.wav failed', 'copy …/c.wav to …/f.wav failed'],
+    ['at f (/Users/anna/app/x.js:3:4)', 'at f (~/…/x.js:3:4)'],
+    ['opened /Volumes/X Y/Hamlet.ecshow (2 warnings)', 'opened …/<show>.ecshow (2 warnings)'],
+    ['cannot open /Volumes/Smith Theatre/Hamlet Show: denied', 'cannot open <path>: denied'],
+    ['nothing at /mnt/Smith Theatre/Hamlet Show', 'nothing at <path>'],
+    ['could not send /eos/cue/1/2/fire', 'could not send /eos/cue/1/2/fire'],
+    ['POST https://api.example.com/v1/reports 500, n/a and/or none', 'POST https://api.example.com/v1/reports 500, n/a and/or none'],
+  ];
+  for (const [line, want] of cases) {
+    assert.equal(scrub(line), want);
+    assert.equal(scrub(want), want, 'scrubbed twice is the same');
+  }
+});
+
+test('after a crash the earlier sitting’s errors go in fields of their own, and a GO’s line (a cue’s name) never does', () => {
+  const ctx = R.makeContext({ log: ['[cues] GO 3 Error message song'], earlier: ['[main] uncaught: TypeError at /Volumes/A B/x.js:1', '[cues] GO 4 The exception', '[assistant] read_show: “Storm” cannot play', '[agent] an agent: ask_device (failed)', '[show] opened'] });
+  assert.equal(ctx.errors, undefined);
+  assert.equal(ctx.closed_unexpectedly, true);
+  assert.deepEqual(ctx.earlier_errors, ['[main] uncaught: TypeError at …/x.js:1']);
+  assert.deepEqual(R.makeContext({ earlier: [] }), { closed_unexpectedly: true }, 'killed with nothing logged is still said');
+  assert.equal(R.makeContext({ earlier: null }).closed_unexpectedly, undefined);
+});
+
+test('a sitting that did not end is found at the next start, with its own lines of the log; a proper quit is not', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ec-sitting-'));
+  const log = path.join(dir, 'app.log');
+  const copy = (pid: number, running: number[] = []) => createSitting({ dir, version: `0.${pid}.0`, pid, alive: (p) => running.includes(p) });
+  fs.writeFileSync(log, 'before\n');
+  const one = copy(1);
+  assert.equal(one.begin(), null, 'the first start ever');
+  fs.appendFileSync(log, 'first\n');
+  one.end();
+  const two = copy(2);
+  assert.equal(two.begin(), null, 'after a proper quit');
+  fs.appendFileSync(log, 'second: error\n');
+  // another copy opened from the same settings while it runs: nothing said, and the marker stays the first one's
+  const beside = copy(3, [2]);
+  assert.equal(beside.begin(), null);
+  beside.end();
+  const left = copy(4).begin();
+  assert.deepEqual([left!.lines, left!.version], [['second: error'], '0.2.0'], 'it was killed');
+  // the marker is damaged: nothing is offered
+  fs.writeFileSync(path.join(dir, 'sitting.json'), '{');
+  assert.equal(copy(5).begin(), null);
+});
+
+test('the app’s log is put aside at a start once it is past 2 MB, one old file kept, a crash’s lines read first', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ec-sitting-'));
+  const log = path.join(dir, 'app.log');
+  createSitting({ dir, version: '1', pid: 1, alive: () => false }).begin();
+  fs.writeFileSync(log, `${'x'.repeat(99)}\n`.repeat(MAX_LOG / 100 + 10) + 'the last error\n');
+  const left = createSitting({ dir, version: '2', pid: 2, alive: () => false }).begin();
+  assert.equal(left!.lines.at(-1), 'the last error');
+  assert.ok(!fs.existsSync(log) && fs.statSync(path.join(dir, 'app.old.log')).size > MAX_LOG);
+  fs.writeFileSync(log, 'new\n');
+  createSitting({ dir, version: '3', pid: 3, alive: () => false }).begin();
+  assert.equal(fs.readFileSync(log, 'utf8'), 'new\n', 'a small log stays');
+});
+
+test('what became of the reports sent: asked once a day while one is open, a fix said once, nothing asked when all are settled', async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ec-sent-')), 'reports-sent.json');
+  let t = 10 * 86400e3; const asked: string[][] = [];
+  let answer: () => unknown = () => { throw new Error('offline'); };
+  const make = () => createSent({ file, now: () => t, ask: async (ids) => { asked.push(ids); return answer(); } });
+  let sent = make();
+  assert.equal(sent.due(), false, 'none sent: never asks');
+  sent.add('s-1-aaaaaa', 41); sent.add('s-2-bbbbbb', 42); sent.add('s-2-bbbbbb', 42);
+  assert.deepEqual(sent.list().map((r) => r.id), [42, 41]);
+  assert.equal(sent.due(), true);
+  await sent.check();
+  assert.equal(sent.due(), false, 'a failure waits for tomorrow too');
+  t += 86400e3; sent = make();
+  assert.equal(sent.due(), true, 'remembered over a restart');
+  answer = () => ({ reports: [{ submission_id: 's-2-bbbbbb', id: 42, status: 'fixed', fixed_in: '0.3.1' }, { submission_id: 'other', id: 9, status: 'fixed' }] });
+  await sent.check();
+  assert.deepEqual(asked.at(-1), ['s-1-aaaaaa', 's-2-bbbbbb']);
+  assert.deepEqual(sent.news().map((r) => [r.id, r.fixed_in]), [[42, '0.3.1']]);
+  sent.told([42]);
+  assert.deepEqual(make().news(), [], 'said once');
+  t += 86400e3;
+  answer = () => ({ reports: [{ submission_id: 's-1-aaaaaa', id: 41, status: 'wont_fix', fixed_in: null }, null] });
+  await sent.check();
+  assert.deepEqual(asked.at(-1), ['s-1-aaaaaa'], 'a settled one is not asked about again');
+  t += 86400e3;
+  assert.equal(sent.due(), false);
+  assert.ok(!fs.readFileSync(file, 'utf8').includes('comment'));
 });

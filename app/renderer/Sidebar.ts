@@ -344,6 +344,11 @@ export function Sidebar({ s, byId, openSettings, openMonitor, pending, resident 
   // (Rec is not part of it: recording what the house hears never changes it, and a show is often recorded from Show mode)
   const locked = s.mode === 'show';
   const lockedWhy = t('Show mode: the mixer is locked');
+  // folded to its heading (this window's storage, per viewer): what is wrong or turned down is still said under it
+  const [folded, setFolded] = useState(() => { try { return localStorage.getItem('ec.mixerFolded') === '1'; } catch { return false; } });
+  const fold = () => { const on = !folded; try { localStorage.setItem('ec.mixerFolded', on ? '1' : '0'); } catch { /* no storage: it is only for now */ } setFolded(on); };
+  useEffect(() => { const open = () => setFolded(false); window.addEventListener('ec-mixer-open', open); return () => window.removeEventListener('ec-mixer-open', open); }, []);
+  const silent = (b: State['mixer']['buses'][number]) => (b.live !== undefined ? b.live : b.db) <= -60;
   return html`<div class="side">
     <div class="tabs"><button class=${cx('on', !e.active.length && 'idle')} data-active-head>${e.active.length ? t('Active cues · {n}', { n: e.active.length }) : t('Nothing playing')}</button></div>
     <div class="side-body" style="display:flex;flex-direction:column">
@@ -370,22 +375,24 @@ export function Sidebar({ s, byId, openSettings, openMonitor, pending, resident 
         ${s.sent.length ? null : html`<div class="sent dim">${t('Nothing sent yet.')}</div>`}
         ${s.sent.slice(-4).map((x) => html`<div class=${cx('sent', !x.ok && 'bad')} title=${x.why || x.to}>${x.ok ? '→' : '✕'} ${x.message}${x.to ? `  (${x.to})` : ''}</div>`)}</div>`}
 
-      <div class=${cx('section', locked && 'mixer-locked')} data-mixer data-mixer-locked=${locked ? 'true' : null} style="border-top:1px solid var(--line);border-bottom:0">
-        <h4>${t('Mixer')} <span class="grow"></span>${m.duckOn ? html`<span class=${cx('limit', m.ducking && 'on')} title=${m.ducking && (m.ducked || []).length ? t('Ducked under a voice: {buses}', { buses: m.buses.filter((b) => m.ducked.includes(b.id)).map((b) => b.name).join(', ') }) : t('Lit while a bus is ducked')}>${DUCK}</span>` : null}<span class=${cx('limit', m.limiting && 'on')} title=${t('The limiter is working')}>${LIMIT}</span>
+      <div class=${cx('section', locked && 'mixer-locked', folded && 'mixer-folded')} data-mixer data-mixer-locked=${locked ? 'true' : null} style="border-top:1px solid var(--line);border-bottom:0">
+        <h4><button class="mixer-fold" data-mixer-fold aria-expanded=${folded ? 'false' : 'true'} title=${folded ? t('Show the mixer') : t('Fold the mixer to its heading')} onMouseDown=${(ev: MouseEvent) => ev.preventDefault()} onClick=${fold}>${folded ? '▸' : '▾'} ${t('Mixer')}</button> <span class="grow"></span>${m.duckOn ? html`<span class=${cx('limit', m.ducking && 'on')} title=${m.ducking && (m.ducked || []).length ? t('Ducked under a voice: {buses}', { buses: m.buses.filter((b) => m.ducked.includes(b.id)).map((b) => b.name).join(', ') }) : t('Lit while a bus is ducked')}>${DUCK}</span>` : null}<span class=${cx('limit', m.limiting && 'on')} title=${t('The limiter is working')}>${LIMIT}</span>
           ${locked ? html`<span class="lock-word" title=${lockedWhy}>${t('locked')}</span>` : null}
-          <button class="btn ghost small" style="font-size:11px" disabled=${locked} title=${locked ? lockedWhy : t('All levels to 0 dB (not kept until you save)')} onClick=${() => { for (const b of m.buses) cmd({ op: 'bus', name: b.id, db: 0 }); cmd({ op: 'master', db: 0 }); edit([...m.buses.map((b, i) => ({ op: 'show.set' as const, path: `settings.audio.buses.${i}.db`, value: 0 })), { op: 'show.set' as const, path: 'settings.audio.masterDb', value: 0 }], 'mixer defaults'); }}>${defaultsWord}</button>
+          ${folded ? null : html`<button class="btn ghost small" style="font-size:11px" disabled=${locked} title=${locked ? lockedWhy : t('All levels to 0 dB (not kept until you save)')} onClick=${() => { for (const b of m.buses) cmd({ op: 'bus', name: b.id, db: 0 }); cmd({ op: 'master', db: 0 }); edit([...m.buses.map((b, i) => ({ op: 'show.set' as const, path: `settings.audio.buses.${i}.db`, value: 0 })), { op: 'show.set' as const, path: 'settings.audio.masterDb', value: 0 }], 'mixer defaults'); }}>${defaultsWord}</button>`}
           <button class=${cx('btn ghost small', m.recording && 'on')} style="font-size:11px" title=${m.recording ? t('Recording to {file}. Click to stop.', { file: `recordings/${m.recording.file}` }) : t('Record the main outputs to the show folder')} onClick=${() => cmd({ op: 'record' })}>${m.recording ? `● ${clock(m.recording.secs, 0)}` : `● ${rec}`}</button>
           <button class="btn ghost small icon" onClick=${() => openSettings('audio')} title=${t('Buses and output')}>⚙</button></h4>
-        <div class="knobs">${m.buses.map((b, i) => html`<${Knob} key=${b.id} name=${(b.live !== undefined ? t('{name} ·mix', { name: b.name }) : b.name) + (b.out! > 1 ? ` ${b.noOutput ? '✕' : '›'}${b.out}–${b.out! + 1}` : '')} value=${b.live !== undefined ? b.live : b.db} peak=${b.peak} was=${pending.paths.get(`settings.audio.buses.${i}.db`)}
+        ${folded ? null : html`<div class="knobs">${m.buses.map((b, i) => html`<${Knob} key=${b.id} name=${(b.live !== undefined ? t('{name} ·mix', { name: b.name }) : b.name) + (b.out! > 1 ? ` ${b.noOutput ? '✕' : '›'}${b.out}–${b.out! + 1}` : '')} value=${b.live !== undefined ? b.live : b.db} peak=${b.peak} was=${pending.paths.get(`settings.audio.buses.${i}.db`)}
           onLive=${(d: number) => cmd({ op: 'bus', name: b.id, db: d })} onCommit=${(d: number) => cmd({ op: 'bus', name: b.id, db: d, commit: true })}
-          onBack=${() => cmd({ op: 'unset', path: `settings.audio.buses.${i}.db` })} locked=${locked} />`)}</div>
+          onBack=${() => cmd({ op: 'unset', path: `settings.audio.buses.${i}.db` })} locked=${locked} />`)}</div>`}
         ${m.fallback ? html`<div class="sent bad" title=${t('Settings ▸ Audio')}>✕ ${t('{name} is gone: on the default output', { name: m.fallback.label })}</div>` : null}
         ${m.monitor && m.monitor.on && !m.monitor.live ? html`<div class="sent bad" title=${t('Settings ▸ Audio')}>✕ ${t('Monitor feed: this device has no output {n}', { n: m.monitor.out })}</div>` : null}
         ${m.buses.filter((b) => b.noOutput).map((b) => html`<div class="sent bad" title=${t('Settings ▸ Audio')}>✕ ${t('{name}: no outputs {from}–{to}; silent', { name: b.name, from: b.out!, to: b.out! + 1 })}</div>`)}
         ${((s.routing || {}).lost || []).map((w) => html`<div class="sent bad" title=${t('Settings ▸ Audio')}>✕ ${w}</div>`)}
-        <div class="strip master"><span class="nm">${t('Master')}<${Was} was=${pending.paths.get('settings.audio.masterDb')} onBack=${locked ? null : () => cmd({ op: 'unset', path: 'settings.audio.masterDb' })} /></span>
+        ${folded ? html`${m.muted ? html`<div class="sent warn" data-mixer-said="muted">▲ ${t('output muted (test run)')}</div>` : null}
+          ${m.masterDb < -0.05 ? html`<div class="sent warn" data-mixer-said="master">▾ ${t('Master')} <span class="mono">${db(m.masterDb)}</span></div>` : null}
+          ${m.buses.filter(silent).map((b) => html`<div class="sent warn" data-mixer-said="bus">▾ ${b.name} <span class="mono">${db(-60)}</span></div>`)}` : html`<div class="strip master"><span class="nm">${t('Master')}<${Was} was=${pending.paths.get('settings.audio.masterDb')} onBack=${locked ? null : () => cmd({ op: 'unset', path: 'settings.audio.masterDb' })} /></span>
           <${Fader} value=${m.masterDb} peaks=${[lv[0] ? lv[0].rms : -60, lv[1] ? lv[1].rms : -60]} locked=${locked} onLive=${(d: number) => cmd({ op: 'master', db: d })} onCommit=${(d: number) => cmd({ op: 'master', db: d, commit: true })} />
-          <span class="val">${db(m.masterDb, false)}</span></div>
+          <span class="val">${db(m.masterDb, false)}</span></div>`}
       </div>
     </div>
   </div>`;

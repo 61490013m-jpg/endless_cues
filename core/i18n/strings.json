@@ -371,6 +371,16 @@
    "app/renderer/CueList.ts"
   ]
  },
+ "{cue}: {file} cannot be read": {
+  "where": [
+   "app/renderer/app.ts"
+  ]
+ },
+ "{cue}: {file} is missing": {
+  "where": [
+   "app/renderer/app.ts"
+  ]
+ },
  "{cue}: {why}.": {
   "where": [
    "core/import/qlab.ts",
@@ -551,6 +561,11 @@
    "core/show/change-words.ts"
   ],
   "note": "a stretch of a sound, by time"
+ },
+ "{go} is GO, {panic} is Panic": {
+  "where": [
+   "app/renderer/CueList.ts"
+  ]
  },
  "{how}, every {secs} s": {
   "where": [
@@ -3433,8 +3448,10 @@
  },
  "and {n} more": {
   "where": [
-   "app/renderer/RunFrom.ts"
-  ]
+   "app/renderer/RunFrom.ts",
+   "app/renderer/app.ts"
+  ],
+  "one": "and {n} more"
  },
  "Announced to a stadium: a short slap and a huge space.": {
   "where": [
@@ -4031,6 +4048,11 @@
   "note": "a kind of equipment (often its maker and model)"
  },
  "being run": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
+ },
+ "being worked on": {
   "where": [
    "app/renderer/Settings.ts"
   ]
@@ -4946,7 +4968,8 @@
    "app/renderer/LogView.ts",
    "app/renderer/Mics.ts",
    "app/renderer/Report.ts",
-   "app/renderer/Rig.ts"
+   "app/renderer/Rig.ts",
+   "app/renderer/Update.ts"
   ]
  },
  "Close (Esc)": {
@@ -5272,6 +5295,7 @@
  },
  "Cue {number}": {
   "where": [
+   "app/renderer/app.ts",
    "core/ui/places.ts"
   ]
  },
@@ -5701,6 +5725,7 @@
  },
  "Dismiss": {
   "where": [
+   "app/renderer/Update.ts",
    "app/renderer/app.ts"
   ]
  },
@@ -6129,6 +6154,11 @@
    "app/renderer/Settings.ts"
   ]
  },
+ "Endless Cues closed unexpectedly. Send a report?": {
+  "where": [
+   "app/renderer/app.ts"
+  ]
+ },
  "Endless Cues remote": {
   "where": [
    "app/main/modules/web-remote.ts"
@@ -6182,6 +6212,11 @@
  "Equipment named before the Rig had devices. They work as they are, beside the Rig’s devices; the Rig’s checklist can make each one a device.": {
   "where": [
    "app/renderer/Settings.ts"
+  ]
+ },
+ "Error messages from before it closed": {
+  "where": [
+   "app/renderer/Report.ts"
   ]
  },
  "Esc also takes the lights out": {
@@ -6660,7 +6695,8 @@
  },
  "Find…": {
   "where": [
-   "app/main/main.ts"
+   "app/main/main.ts",
+   "app/renderer/app.ts"
   ]
  },
  "Fire it; the playhead stays (V)": {
@@ -6737,6 +6773,11 @@
    "core/kit/kit.ts"
   ]
  },
+ "fixed in {version}": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
+ },
  "Fixture": {
   "where": [
    "app/renderer/Lights.ts"
@@ -6796,6 +6837,11 @@
    "core/ui/keys.ts"
   ],
   "note": "what a key does, in Settings ▸ Keys"
+ },
+ "Fold the mixer to its heading": {
+  "where": [
+   "app/renderer/Sidebar.ts"
+  ]
  },
  "Fold the selected section or group": {
   "where": [
@@ -7691,6 +7737,11 @@
    "app/renderer/Mics.ts"
   ]
  },
+ "I’m Jeshua, and I make this myself. I read every report. If something’s broken, I’ll try to fix it quickly. Leave your email and I’ll tell you when it’s done.": {
+  "where": [
+   "app/renderer/Report.ts"
+  ]
+ },
  "Id": {
   "where": [
    "core/rig/devices.ts"
@@ -7714,6 +7765,11 @@
  "If this interface has more than two outputs, macOS is giving the app its first pair only: in Audio MIDI Setup, select it and set Configure Speakers to more than stereo; or choose the Native engine (Settings ▸ Audio), which opens every output": {
   "where": [
    "app/main/host.ts"
+  ]
+ },
+ "If you sent a report, it also asks whether that is fixed.": {
+  "where": [
+   "app/renderer/Settings.ts"
   ]
  },
  "Import a QLab workspace": {
@@ -7858,6 +7914,11 @@
   ]
  },
  "Include the show’s name (“{name}”)": {
+  "where": [
+   "app/renderer/Report.ts"
+  ]
+ },
+ "Include which features this show uses (counts only)": {
   "where": [
    "app/renderer/Report.ts"
   ]
@@ -8213,6 +8274,11 @@
    "core/rig/devices.ts"
   ]
  },
+ "It shows the show’s name and your cues’ names.": {
+  "where": [
+   "app/renderer/Report.ts"
+  ]
+ },
  "It stands on the next cue timecode will start": {
   "where": [
    "app/renderer/Triggers.ts"
@@ -8321,6 +8387,11 @@
   ]
  },
  "its file cannot be played: it is {why}": {
+  "where": [
+   "app/main/host.ts"
+  ]
+ },
+ "its file cannot be read": {
   "where": [
    "app/main/host.ts"
   ]
@@ -10447,6 +10518,16 @@
    "app/renderer/Lights.ts"
   ]
  },
+ "New here? Open the demo show and press {key}.": {
+  "where": [
+   "app/renderer/app.ts"
+  ]
+ },
+ "New here? Open the demo show.": {
+  "where": [
+   "app/renderer/app.ts"
+  ]
+ },
  "New show": {
   "where": [
    "app/renderer/app.ts",
@@ -11232,6 +11313,11 @@
    "app/renderer/Lights.ts"
   ]
  },
+ "not planned": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
+ },
  "not read in": {
   "where": [
    "app/renderer/CueList.ts"
@@ -11483,6 +11569,11 @@
    "core/net/hub.ts"
   ]
  },
+ "Nothing is written about this version.": {
+  "where": [
+   "app/renderer/Update.ts"
+  ]
+ },
  "Nothing matches.": {
   "where": [
    "app/renderer/LogView.ts"
@@ -11624,6 +11715,11 @@
    "core/show/cue-types.ts"
   ],
   "note": "a choice in a list, shown as is in English (a value: translate it as a short word)"
+ },
+ "now fixed": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
  },
  "number": {
   "where": [
@@ -11874,7 +11970,7 @@
    "app/renderer/Settings.ts"
   ]
  },
- "Once a day, in Edit mode. Sends nothing about you or your show.": {
+ "Once a day, in Edit mode. It says the app’s version and roughly how many days you have used it (1, 2–5 or 6+). Nothing about you or your show.": {
   "where": [
    "app/renderer/Settings.ts"
   ]
@@ -12319,6 +12415,7 @@
  },
  "output muted (test run)": {
   "where": [
+   "app/renderer/Sidebar.ts",
    "app/renderer/app.ts"
   ]
  },
@@ -13255,6 +13352,11 @@
   ],
   "note": "short: a button, record the outputs"
  },
+ "received": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
+ },
  "Received": {
   "where": [
    "app/renderer/Settings.ts"
@@ -13656,6 +13758,26 @@
   ],
   "note": "a part of the window, named beside a ring the assistant draws around it"
  },
+ "Report {id}": {
+  "where": [
+   "app/renderer/Settings.ts"
+  ]
+ },
+ "Report {id} is fixed in {version}.": {
+  "where": [
+   "app/main/report.ts"
+  ]
+ },
+ "Report {id} is fixed.": {
+  "where": [
+   "app/main/report.ts"
+  ]
+ },
+ "Report a bug or idea": {
+  "where": [
+   "app/renderer/app.ts"
+  ]
+ },
  "Report a problem": {
   "where": [
    "app/renderer/Report.ts"
@@ -13675,6 +13797,11 @@
   "where": [
    "app/main/main.ts",
    "app/renderer/app.ts"
+  ]
+ },
+ "Report sent": {
+  "where": [
+   "app/renderer/Report.ts"
   ]
  },
  "Reset": {
@@ -14561,11 +14688,6 @@
    "core/rig/check.ts"
   ]
  },
- "Sent. Thank you.": {
-  "where": [
-   "app/renderer/Report.ts"
-  ]
- },
  "servo": {
   "where": [
    "core/kit/kit.ts"
@@ -14987,6 +15109,11 @@
    "core/show/change-words.ts"
   ]
  },
+ "Show the cue": {
+  "where": [
+   "app/renderer/app.ts"
+  ]
+ },
  "Show the folder": {
   "where": [
    "app/renderer/Drawers.ts"
@@ -14995,6 +15122,11 @@
  "Show the log": {
   "where": [
    "app/renderer/Settings.ts"
+  ]
+ },
+ "Show the mixer": {
+  "where": [
+   "app/renderer/Sidebar.ts"
   ]
  },
  "Show the QIRX": {
@@ -15946,6 +16078,11 @@
  "text: as typed (\\r, \\n, \\x41). hex: bytes (FE 01 0A). Both sent once.": {
   "where": [
    "core/show/cue-types.ts"
+  ]
+ },
+ "Thank you. This is report {id}. Settings ▸ About shows what became of it.": {
+  "where": [
+   "app/renderer/Report.ts"
   ]
  },
  "That backup is the show as it is now": {
@@ -18129,6 +18266,11 @@
   ],
   "one": "Updated {cue} with {n} level"
  },
+ "Updated to {v}.": {
+  "where": [
+   "app/renderer/Update.ts"
+  ]
+ },
  "Updates": {
   "where": [
    "app/renderer/Settings.ts"
@@ -18646,6 +18788,21 @@
  "What would help?": {
   "where": [
    "app/renderer/Report.ts"
+  ]
+ },
+ "What’s new": {
+  "where": [
+   "app/renderer/Update.ts"
+  ]
+ },
+ "What’s new in {v}": {
+  "where": [
+   "app/renderer/Update.ts"
+  ]
+ },
+ "What’s New…": {
+  "where": [
+   "app/main/main.ts"
   ]
  },
  "When chasing, {n} cues with a Timecode trigger start as their time passes.": {

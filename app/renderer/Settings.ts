@@ -605,7 +605,13 @@ function KeysPane({ info, refreshInfo, say }: { info: Info; refreshInfo: () => u
       <div class="keyrow"><span class="what">${t('A cue’s hotkey, on its Triggers tab')}</span><span class="caps"><span class="keycap still">${t('any free key')}</span></span></div></div>`;
 }
 
+/** What became of a report, in a word or two (core/report/sent.ts). */
+const fate = (r: { status: string; fixed_in: string | null }) => (r.status === 'fixed' ? (r.fixed_in ? t('fixed in {version}', { version: r.fixed_in }) : t('now fixed'))
+  : r.status === 'in_progress' ? t('being worked on') : r.status === 'wont_fix' ? t('not planned') : t('received'));
+
 function AboutPane({ info }: { info: Info }) {
+  const [sent, setSent] = useState<{ id: number; sentAt: string; status: string; fixed_in: string | null }[]>([]);
+  useEffect(() => { ec.app({ op: 'report-list' }).then((r) => setSent((r && r.reports) || [])); }, []);
   const [log, setLog] = useState<string[] | null>(null);
   return html`<img class="about-mark" src="images/mark.svg" alt="" /><h2>Endless Cues <small class="dim" style="font:500 12px var(--font);letter-spacing:.04em" data-version>${info.version}</small></h2><p class="lede">${info.build ? `${info.build.dirty ? t('Build {commit}, {date}, with uncommitted changes.', { commit: String(info.build.commit), date: String(info.build.date) }) : t('Build {commit}, {date}.', { commit: String(info.build.commit), date: String(info.build.date) })} ` : `${t('Run from source.')} `}${t('A free, open cue list that reads QLab’s.')}</p>
     <${Row} title=${t('Made for a show')} help=${t('Made to run Endless Forms. Please credit: “Show control: Endless Cues, by Endless Forms Puppetry (endlesscues.com)”.')}><a class="btn" href="https://endlessformspuppetry.com" target="_blank">endlessformspuppetry.com</a><//>
@@ -614,7 +620,8 @@ function AboutPane({ info }: { info: Info }) {
     <${Row} title=${t('Log')} help=${t('Everything said since launch.')}>
       <button class="btn" onClick=${async () => setLog(log ? null : (await ec.app({ op: 'log' })).lines)}>${log ? t('Hide') : t('Show the log')}</button><//>
     ${log ? html`<pre class="mono" style="user-select:text;white-space:pre-wrap;background:var(--bg-0);border:1px solid var(--line);border-radius:6px;padding:10px;max-height:300px;overflow:auto;color:var(--text-1)">${log.join('\n') || t('(empty)')}</pre>` : null}
-    <p style="margin-top:18px"><button class="about-report" data-about-report onClick=${askForReport}>${t('Report a problem…')}</button></p>`;
+    <p style="margin-top:18px"><button class="about-report" data-about-report onClick=${askForReport}>${t('Report a problem…')}</button></p>
+    ${sent.length ? html`<ul class="about-sent dim" data-about-sent>${sent.slice(0, 8).map((r) => html`<li key=${r.id}>${t('Report {id}', { id: r.id })} · ${new Date(r.sentAt).toLocaleDateString(language())} · ${fate(r)}</li>`)}</ul>` : null}`;
 }
 
 function AppearancePane({ info, refreshInfo }: { info: Info; refreshInfo: () => unknown }) {
@@ -638,7 +645,7 @@ function UpdatesPane({ s, info, refreshInfo, say }: { s: State; info: Info; refr
   const change = async (c: Record<string, unknown>) => { await ec.app({ op: 'update-settings', ...c }); refreshInfo(); };
   return html`<h3 class="subhead">${t('Updates')}</h3>
     ${found && found.visible ? html`<div class="settings-update" data-settings-update><${UpdateLine} u=${found} s=${s} say=${say} /></div>` : null}
-    <${Row} title=${t('Check for updates automatically')} help=${t('Once a day, in Edit mode. Sends nothing about you or your show.')}>
+    <${Row} title=${t('Check for updates automatically')} help=${`${t('Once a day, in Edit mode. It says the app’s version and roughly how many days you have used it (1, 2–5 or 6+). Nothing about you or your show.')} ${t('If you sent a report, it also asks whether that is fixed.')}`}>
       <span data-update-auto><${Switch} on=${u.auto !== false} onChange=${(on: boolean) => change({ auto: on })} /></span><//>
     <${Row} title=${t('Test versions')} help=${t('Before everyone else. Not for a show.')}>
       <span data-update-test><${Switch} on=${!!u.test} onChange=${(on: boolean) => change({ test: on })} /></span><//>`;

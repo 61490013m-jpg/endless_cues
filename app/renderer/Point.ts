@@ -7,7 +7,7 @@ import { useEffect, useRef, cmd, t } from './lib.js';
 import type { State } from './lib.js';
 
 /** A step that brings a place on screen (core/ui/places.ts). */
-export interface PlaceStep { do: 'settings' | 'cues' | 'reveal' | 'select' | 'tab' | 'more'; section?: string; cue?: string; types?: string[]; tab?: string }
+export interface PlaceStep { do: 'settings' | 'cues' | 'reveal' | 'select' | 'tab' | 'more' | 'mixer'; section?: string; cue?: string; types?: string[]; tab?: string }
 /** A place as the host sends it (core/ui/places.ts `resolve`), `say` the assistant's words beside the ring. */
 export interface Place { label: string; sel: string; steps?: PlaceStep[]; settings?: boolean; fallback?: Place; absent?: string; menu?: string; say?: string; shown?: string }
 /** The window's part in pointing: what it shows, and how to change that. `choose` answers why it could not, or ''. */
@@ -97,6 +97,7 @@ export async function pointAt(place: Place | null | undefined, ui: PointUI): Pro
     else if (step.do === 'select') { const why = ui.choose(step); if (why) return { ok: false, why }; }
     else if (step.do === 'tab') { await wait(30); window.dispatchEvent(new CustomEvent('ec-reveal', { detail: { tab: step.tab } })); }
     else if (step.do === 'more') more = true;
+    else if (step.do === 'mixer') window.dispatchEvent(new CustomEvent('ec-mixer-open'));      // (folded to its heading: unfolded)
   }
   let el = await found(place.sel, more ? 300 : 900);
   // (a field kept under More: More opens, and it is looked for again)

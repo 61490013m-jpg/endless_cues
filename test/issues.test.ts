@@ -23,6 +23,8 @@ test('an error, a sound that could not play, an output gone or a window that die
     '10:01:02.003 [show] opened /tmp/x.ecshow',
     '10:01:02.003 [agent] claude: edit_show (refused)',
     '10:01:02.003 [report] no picture: capture failed',
+    '10:01:02.003 [file] bell.wav: cannot be read',
+    '10:01:02.003 [cues] MISSING FILE media/failed error.wav (c_1)',
     '',
   ]) assert.equal(isIssue(line), false, line);
 });

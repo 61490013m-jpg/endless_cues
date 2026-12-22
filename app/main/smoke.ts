@@ -102,8 +102,6 @@ async function run({ host, win, log, makeDemo }: { app?: App; host: Host; win: B
     check('the page shows it running', await until(() => page('!!document.querySelector(".list tr.live") && !!document.querySelector(".act .bar")')));
     check('a running row keeps its columns', await page('getComputedStyle(document.querySelector(".list tr.live")).display') === 'table-row');
     await sleep(350);
-    host.cmd({ op: 'go' });                  // LQ1
-    await sleep(350);
     host.cmd({ op: 'go' });                  // scene 1: fades the underscore, starts the rain (+ a bell and a network cue)
     check('a group starts its children', await until(async () => (await audioVoices()) >= 2));
     check('its network cue was sent to its patch', await until(() => snap().sent.some((x) => x.message === '/eos/cue/1/2/fire' && x.ok)), snap().sent);
@@ -116,7 +114,7 @@ async function run({ host, win, log, makeDemo }: { app?: App; host: Host; win: B
     const r1 = host.cmd({ op: 'edit', ops: [{ op: 'cue.set', id: rain, props: { gainDb: -12 } }], label: 'level' });
     check('an edit applies', r1.changed === true, r1);
     check('a level change reaches the playing sound', await until(() => snap().engine.active.some((a) => a.id === rain && (a.db === -12 || a.fadingTo === -12))), snap().engine.active.map((a) => [a.name, a.db, a.fadingTo]));
-    const onDisk = () => JSON.parse(fs.readFileSync(path.join(dir, 'show.json'), 'utf8')).lists[0].cues[2].children[0].gainDb;
+    const onDisk = () => JSON.parse(fs.readFileSync(path.join(dir, 'show.json'), 'utf8')).lists[0].cues[1].children[0].gainDb;
     check('…but is not kept: the show file still has the saved level', onDisk() === -6, onDisk());
     check('the pending change is counted and names the saved value', snap().show.unsaved.length === 1 && snap().show.unsaved[0].fields[0].rawFrom === -6, snap().show.unsaved);
     check('the page marks it (Save carries the count)', await until(() => page('/^Save · 1$/.test(document.querySelector("[data-save]").textContent.trim()) && !!document.querySelector(".unsaved-dot")'), 3000));
@@ -127,7 +125,7 @@ async function run({ host, win, log, makeDemo }: { app?: App; host: Host; win: B
     check('save writes the show and records a version with a written note', onDisk() === -12 && v.version && /level/i.test(v.version.note), v);
     check('nothing is pending after a save', snap().show.unsaved.length === 0 && !snap().show.dirty);
     host.cmd({ op: 'undo' }); host.cmd({ op: 'undo' });
-    check('undo brings the level back', host.document.doc.lists[0].cues[2].children![0].gainDb === -6);
+    check('undo brings the level back', host.document.doc.lists[0].cues[1].children![0].gainDb === -6);
     host.cmd({ op: 'revert' });
     // Fade to: a place marked on the playing track, then a crossfade to it
     host.cmd({ op: 'prepare', id: rain });
@@ -847,6 +845,8 @@ async function run({ host, win, log, makeDemo }: { app?: App; host: Host; win: B
     await part('smoke-safety', async () => { await (require('./smoke-safety') as typeof import('./smoke-safety')).run({ host, win, check, until, page, sleep, shot }); });
     // a sound's lines heard: a pan on the meters, a Pan line, a filter's line, a bent Volume line (smoke-lanes.ts)
     await part('smoke-lanes', async () => { await (require('./smoke-lanes') as typeof import('./smoke-lanes')).heard({ host, check, until, sleep }); });
+    // the first minute, the mixer folded, and a sound that goes missing (smoke-usability.ts)
+    await part('smoke-usability', async () => { await (require('./smoke-usability') as typeof import('./smoke-usability')).run({ host, win, check, until, page, sleep, shot }); });
     // the calmer window: colours, the add-cue list, Save's count, the ⋯ menu, columns, knobs, Report (smoke-declutter.ts)
     await part('smoke-declutter', async () => { await (require('./smoke-declutter') as typeof import('./smoke-declutter')).run({ host, win, check, until, page, sleep, shot, log }); });
     // the assistant pointing at the window: the helper's where-is and keys, a tab, a cue, a pane, Show mode refusing (smoke-guide.ts)

@@ -82,7 +82,7 @@ All of it is free. There are no tiers and nothing to unlock.
 - Written in strict TypeScript, with an optional native audio engine in Rust. It is checked by about 770 automated tests and a full end-to-end run of the app on Mac, Windows and Linux.
 - Lab, Ocean and Graphite themes.
 - Updates from inside the app (never in Show mode or while anything plays), and Help ▸ Report a Problem.
-- No telemetry and no crash reports. The one thing it sends by itself is a daily check for a new version, which Settings ▸ General turns off.
+- By itself it sends a daily check for a new version, which says the app's version and roughly how many days you've used it (1, 2–5 or 6+), with no ID and nothing about you or your show. If you've sent a report, it also asks once a day whether that report is fixed, by the report's ID and the random ID that went with it. Settings ▸ General turns both off. There is no other telemetry, and no report of a crash or a problem goes anywhere unless you send it: after a crash the app offers one, and you see what is in it first.
 
 ## Where it stands
 

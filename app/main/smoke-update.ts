@@ -4,13 +4,16 @@
  * version the title bar has one line with Download and Not now, and nothing is downloaded yet; Show mode hides the
  * line and refuses a check; sound playing hides it; Download fetches and the line becomes "will install when you
  * quit" with Restart now; Restart now is refused while sound plays; Settings ▸ General has the two switches, and
- * Test versions points the check at the test feed.
+ * Test versions points the check at the test feed. Then What's New: nothing after a first install; after an update one
+ * line, once, in Edit mode only, opening this version's changelog entry; Help ▸ What's New… opens it too.
  */
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { makeDemo } from '../../examples/make-demo';
 import type { Smoke } from './smoke';
+import pkg from '../../package.json';
+const VERSION: string = pkg.version;
 
 async function run({ host, win, check, until, page, sleep, shot: take }: Pick<Smoke, 'host' | 'win' | 'check' | 'until' | 'page' | 'sleep' | 'shot'>) {
   const shot = async (name: string) => { try { if (take) await take(name); } catch { /* no picture */ } };
@@ -31,6 +34,9 @@ async function run({ host, win, check, until, page, sleep, shot: take }: Pick<Sm
   await updates.check();
   check('Help ▸ Check for Updates… with nothing newer: “You have the latest version.”', await until(() => /You have the latest version\./.test(noticeText()), 3000), noticeText());
   check('…and no line in the title bar', !(await has('[data-update]')));
+
+  check('a check asked for says the version and not the days used', fake.agents[0] === `EndlessCues/${VERSION}`, fake.agents);
+  check('a first start says nothing of an update', !(await has('[data-update-news]')));
 
   fake.latest = '9.9.9';
   await updates.check();
@@ -85,6 +91,30 @@ async function run({ host, win, check, until, page, sleep, shot: take }: Pick<Sm
   await page(`window.ec.app({ op: 'update-settings', test: false })`);
   await page(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
   await sleep(150);
+
+  // What's new
+  fake.latest = VERSION;
+  updates.testNews('0.0.1');
+  win.webContents.send('ec-update', { step: 'idle', version: '', visible: false, news: VERSION });
+  check('after an update: “Updated to …” with What’s new, in Edit mode', await until(async () => (await text('.titlebar [data-update-news]')) === `Updated to ${VERSION}. | What’s new | ×`, 3000), await text('.titlebar [data-update-news]'));
+  await shot('update-news');
+  host.cmd({ op: 'mode', mode: 'show' });
+  check('…never in Show mode', await until(async () => !(await has('[data-update-news]')), 2000));
+  host.cmd({ op: 'mode', mode: 'edit' });
+  await until(() => has('[data-update-news]'), 2000);
+  await click('[data-update-news-open]');
+  check('What’s new opens this version’s entry of the changelog', await until(() => page(`(() => { const d = document.querySelector('[data-whats-new]'); return !!d && d.querySelector('h2').textContent.includes(${JSON.stringify(VERSION)}) && d.querySelectorAll('.body p.item b').length > 0 && !/\\*\\*/.test(d.querySelector('.body').textContent); })()`), 3000));
+  await sleep(200); await shot('whats-new');
+  const going = host.snapshot(false).engine.active.length;
+  await page(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))`);
+  await sleep(100);
+  check('…Space is not GO under it', host.snapshot(false).engine.active.length === going);
+  await click('[data-whats-new-close]');
+  check('…and once opened, the line is gone for good', await until(async () => !(await has('[data-whats-new]')) && !(await has('[data-update-news]')), 2000) && !(await page<{ news?: string }>(`window.ec.app({ op: 'update-state' })`)).news);
+  win.webContents.send('ec-menu', 'whats-new');
+  check('Help ▸ What’s New… opens it any time', await until(() => has('[data-whats-new]'), 2000));
+  await page(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+  check('…and Esc closes it', await until(async () => !(await has('[data-whats-new]')), 2000));
 }
 
 export { run };

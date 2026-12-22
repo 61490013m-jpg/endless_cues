@@ -1,5 +1,5 @@
 // The cue list: QLab's table. Status, type, number, name, target, pre-wait, duration, post-wait, continue.
-import { html, useState, useEffect, useLayoutEffect, useRef, useMemo, ec, cmd, edit, setCue, clock, cx, mod, keys, t, tn } from './lib.js';
+import { html, useState, useEffect, useLayoutEffect, useRef, useMemo, ec, cmd, edit, setCue, clock, cx, mod, keys, keysOf, comboLabel, t, tn } from './lib.js';
 import * as Tidy from './tidy.js';
 import { SectionRow, foldLike } from './Sections.js';
 import { LV, chainLine, RowLive, useListZoom, linkSays } from './ListTools.js';
@@ -165,7 +165,7 @@ function Inline({ value, onDone, mono }: { value: string; onDone: (v: string | n
 }
 
 export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef = null, linked = null, rowSize = 'normal', addCue, say, onMenu, s, list, rows, byId, sel, select, setSel, collapsed, setCollapsed, editMode, editing, setEditing, info, pending }: CueListProps) {
-  const e = s.engine;
+  const e = s.engine, goKey = keysOf('go', info.keys)[0], panicKey = keysOf('panic', info.keys)[0];
   const [drop, setDrop] = useState<Drop | null>(null);            // { id, where: 'before' | 'after' | 'into' | 'target' | 'file' }
   const [filesOver, setFilesOver] = useState(false);
   const dragged = useRef<string | null>(null);
@@ -509,6 +509,7 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
       </tbody>
     </table>
     ${rows.length === 0 && html`<div class="empty"><div><b>${t('No cues yet')}</b>${editMode ? t('Drop sound files here.') : t('Switch to Edit to add some.')}
+      ${goKey && panicKey ? html`<span class="keys-hint" data-keys-hint>${t('{go} is GO, {panic} is Panic', { go: comboLabel(goKey), panic: comboLabel(panicKey) })}</span>` : null}
       ${editMode && sounds && !s.proposal ? html`<button class="btn" data-make-cues disabled=${!!(s.assistant && s.assistant.busy)} onClick=${() => cmd({ op: 'ask', text: sounds.text, helper: true })}>${tn(sounds.sounds!, 'Make a cue from this sound', 'Make cues from these {n} sounds')}</button>` : null}</div></div>`}
   </div>`;
 }

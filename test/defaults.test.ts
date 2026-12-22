@@ -177,7 +177,7 @@ test('a show started in a folder of sounds has no cues; an imported workspace ha
   assert.equal(fs.existsSync(path.join(dir, 'AGENTS.md')), false, 'a proposal that is not accepted writes nothing');
 });
 
-test('updates: the daily check is on (the owner\'s decision: one GET of the feed, nothing about the person), test versions off, and nothing downloads or installs by itself', () => {
+test('updates: the daily check is on (the owner\'s decision: one GET of the feed, which says the version and roughly the days used), test versions off, and nothing downloads or installs by itself', () => {
   const { settingsOf, FEED } = require('../core/update/updates') as typeof import('../core/update/updates');
   assert.deepEqual(settingsOf({}), { auto: true, test: false, lastCheck: 0 });
   assert.equal(FEED, 'https://downloads.endlesscues.com/');

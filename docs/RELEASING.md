@@ -184,7 +184,8 @@ person presses Download, and it installs when they quit (or press Restart now). 
 - The feed's version is compared as semver: `0.3.0-alpha.10` is after `0.3.0-alpha.9`, and `0.3.0` after every
   `0.3.0-…`. An older version on the feed is never offered (no downgrades).
 - Each check is one GET of the feed's file. electron-updater's per-computer id (for staged roll-outs, unused here) is
-  replaced by the same zero id on every computer, so nothing about the person or the show goes with it.
+  replaced by the same zero id on every computer. The User-Agent says the app's version and, on the daily check, roughly how
+  many days it has been used (1, 2-5, 6+); nothing about the person or the show goes with it.
 - A version that must not spread: upload the previous version's `latest-mac.yml` over the feed (its files are still
   in the bucket; keep each release's feed file, from `dist.noindex/`, before deleting the folder). Nobody else is
   offered the bad one; whoever has it keeps it until a newer version is published.

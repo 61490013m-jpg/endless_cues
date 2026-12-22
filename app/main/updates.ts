@@ -7,6 +7,8 @@
  *   update-download / update-later   the line's two buttons
  *   update-restart                   "Restart now": quitting's questions first, then install and open the new version
  *   update-settings { auto, test }   Settings ▸ General's two switches
+ *   update-news                      What's New: this version's entry of the changelog that is in the app
+ *   update-news-seen                 "Updated to …" has been answered
  *
  * Which updater:
  *   - an installed app: electron-updater, reading https://downloads.endlesscues.com/ (or …/test/): on a Mac its
@@ -25,6 +27,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { EventEmitter } from 'events';
 import { createUpdates, feedReader, feedFile, PAGE } from '../../core/update/updates';
+import { entryOf, updatedSince } from '../../core/update/whats-new';
 import type { Updater, UpdateToken } from '../../core/update/updates';
 import type { App, WebContents } from 'electron';
 import type { Host } from './host';
@@ -32,7 +35,7 @@ import type { AppConfig } from './main';
 
 /** Help ▸ Check for Updates…, the window's line and Settings ▸ General (`window.ec.app`). */
 export type UpdateCommand =
-  | { op: 'update-state' | 'update-check' | 'update-download' | 'update-later' | 'update-restart' }
+  | { op: 'update-news' | 'update-news-seen' | 'update-state' | 'update-check' | 'update-download' | 'update-later' | 'update-restart' }
   | { op: 'update-settings'; auto?: boolean; test?: boolean };
 export interface AppUpdatesOptions {
   app: App;
@@ -49,10 +52,10 @@ export interface AppUpdatesOptions {
   /** opens the download page (a .deb install's one button) */
   open?: (url: string) => void;
   /** reads a feed's file (a .deb install's check); null when it is not there */
-  get?: (url: string) => Promise<string | null>;
+  get?: (url: string, headers: Record<string, string>) => Promise<string | null>;
 }
 /** The test run's stand-in: a feed whose `latest` a smoke check sets, and what it was asked. */
-type StandIn = EventEmitter & Updater & { latest: string; fail: string | null; feeds: string[]; checks: number; installs: number; downloadMs: number };
+type StandIn = EventEmitter & Updater & { agents: string[]; latest: string; fail: string | null; feeds: string[]; checks: number; installs: number; downloadMs: number };
 /** What is set on electron-updater's own updater before it is used. */
 interface UpdaterKnobs {
   autoDownload?: boolean; autoInstallOnAppQuit?: boolean; allowDowngrade?: boolean; logger?: unknown;
@@ -64,7 +67,8 @@ interface StandInToken extends UpdateToken { onCancel?: () => void }
 
 const CHECK_EVERY = 10000;            // how often it asks itself whether a check is due (no network unless one is)
 // electron-updater sends a random id kept on this computer with each check, for staged roll-outs; these are not
-// used here, and a check sends nothing about the person: every computer sends the same zero id instead
+// used here, and no check carries an id: every computer sends the same zero one instead. What a check does say of
+// itself (the version, and roughly how many days the app has been used) is core/update/updates.ts `agentOf`
 const NOBODY = '00000000-0000-4000-8000-000000000000';
 
 let current: AppUpdates | null = null;
@@ -72,10 +76,10 @@ let current: AppUpdates | null = null;
 /** A stand-in for electron-updater in a test run: the feed has `latest`, and a download takes a moment. */
 function standIn(version: string) {
   const u = new EventEmitter() as StandIn;
-  u.latest = version; u.fail = null; u.feeds = []; u.checks = 0; u.installs = 0; u.downloadMs = 300;
+  u.latest = version; u.fail = null; u.feeds = []; u.checks = 0; u.agents = []; u.installs = 0; u.downloadMs = 300;
   u.setFeedURL = (o: { url: string }) => u.feeds.push(o.url);
   u.checkForUpdates = async () => {
-    u.checks++;
+    u.checks++; u.agents.push(String((u.requestHeaders || {})['User-Agent'] || ''));
     if (u.fail) throw new Error(u.fail);
     u.emit(u.latest !== version ? 'update-available' : 'update-not-available', { version: u.latest });
   };
@@ -135,11 +139,24 @@ function createAppUpdates({ app, host, getConfig, saveConfig, log, version, test
   const updates = createUpdates({ updater, token, enabled, version, env, mode, sounding: () => host.isSounding(), getConfig, saveConfig: (c) => saveConfig(c),
     log: say, told: tell, ask: (t) => notice(t, 6000), quit, install: () => install(updater), installs, open, page: PAGE });
 
+  // What's new: the changelog is a file of the app's, beside package.json. `news` is the version to say once, on the
+  // first start after an update; it is kept as seen at once, so it is never said on a second start
+  const entry = () => { try { return entryOf(fs.readFileSync(path.join(__dirname, '../../CHANGELOG.md'), 'utf8'), version); } catch (err) { say(`no changelog: ${(err as Error).message}`); return null; } };
+  let news = '';
+  function noteVersion() {
+    const c = getConfig();
+    if (updatedSince(c, version) && entry()) news = version;
+    if (!c.updates || c.updates.seen !== version) saveConfig({ updates: { ...(c.updates || {}), seen: version } });
+  }
+  noteVersion();
+
   let timer: ReturnType<typeof setInterval> | undefined;
   const api = {
     handle(c: UpdateCommand) {
       switch (c.op) {
-        case 'update-state': return { ...updates.state(), ...updates.settings() };
+        case 'update-state': return { ...updates.state(), ...updates.settings(), news };
+        case 'update-news': return { version, entry: entry() };
+        case 'update-news-seen': news = ''; return { ok: true };
         case 'update-check': return updates.check({ manual: true });
         case 'update-download': updates.download(); return { ok: true };       // (it takes a while: the line says how it goes)
         case 'update-later': return updates.later();
@@ -151,11 +168,13 @@ function createAppUpdates({ app, host, getConfig, saveConfig, log, version, test
     check: () => updates.check({ manual: true }),
     settings: () => updates.settings(),
     /** Start asking whether a check is due (not in a test run, which checks when it is told to). */
-    start() { if (!test && enabled) timer = setInterval(() => { try { updates.tick(); } catch (err) { say((err as Error).message); } }, CHECK_EVERY); },
+    start() { if (!test) updates.countDay(); if (!test && enabled) timer = setInterval(() => { try { updates.tick(); } catch (err) { say((err as Error).message); } }, CHECK_EVERY); },
     stop() { clearInterval(timer); },
     tick: () => updates.tick(),
     /** (a test run only) the stand-in, to script what the feed has */
     testHooks: () => (test ? fake : null),
+    /** (a test run only) as if the app had last been started as `seen` */
+    testNews(seen: string) { if (!test) return; news = ''; saveConfig({ updates: { ...(getConfig().updates || {}), seen } }); noteVersion(); },
   };
   current = api;
   return api;

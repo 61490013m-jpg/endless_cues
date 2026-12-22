@@ -253,6 +253,8 @@ export interface EngineOptions {
   random?: () => number;
   video?: EngineStage;
   limits?: { min: number; max: number } | null;
+  /** a cue was told to go and its file is known not to be playable: the operator is told (the engine says nothing on screen) */
+  lost?: (cue: EngineCue) => void;
 }
 /** What the engine emits: 'change', whenever anything an operator could see has. */
 export interface EngineEvents { change: [] }
@@ -304,6 +306,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
   mixHook: (cue: EngineCue) => void;
   micsHook: (cue: EngineCue) => void;
   lightsHook: (cue: EngineCue) => void;
+  lostHook: (cue: EngineCue) => void;
   dmxHook: (action: DmxAction, cue: EngineCue, light: EngineCue) => void;
   panicFade: number;
   audio: EngineAudio;
@@ -355,7 +358,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
   /** an audition (V, with a pair to hear it in): the cues under it, until a little after its longest pre-wait */
   auditioning?: { ids: Set<string>; until: number } | null;
 
-  constructor({ audio, send, mix, mics, lights, midi, run, clock, log, panicFade, random, video, limits }: EngineOptions) {
+  constructor({ audio, send, mix, mics, lights, midi, run, clock, log, panicFade, random, video, limits, lost }: EngineOptions) {
     super();
     this.video = video || {};       // the stage: where a cue with a picture is drawn
     // The show's level limits ({ min, max } dB, Settings ▸ Audio): every level a cue or a fade asks for goes through
@@ -371,6 +374,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
     this.mixHook = mix || (() => {});
     this.micsHook = mics || (() => {});
     this.lightsHook = lights || (() => {});
+    this.lostHook = lost || (() => {});
     // the app's own lights (a Light cue that holds levels): the host sets this. (action, cue, x): 'run' when the cue
     // goes, 'fade' when a Fade aimed at it goes (x: the Light cue), 'done' when either has run its time
     this.dmxHook = () => {};
@@ -514,6 +518,8 @@ class CueEngine extends EventEmitter<EngineEvents> {
     this.changed();
   }
   setMissing(file: string) { this.missing.add(file); this.changed(); }
+  /** The file is there again. */
+  setFound(file: string) { if (this.missing.delete(file)) this.changed(); }
 
   list(name: string) { return this.lists.find((l) => l.name === name); }
   /** The cue list with this id (a Start, Stop or Fade cue can be aimed at a whole list). */
@@ -1734,7 +1740,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
         break;
       }
       case 'audio': {
-        if (this.missing.has(cue.file)) { this.log(`MISSING FILE ${cue.file} (${cue.id})`); break; }
+        if (this.missing.has(cue.file)) { this.log(`MISSING FILE ${cue.file} (${cue.id})`); this.lostHook(cue); break; }
         if (this.running.has(cue.id)) this.stopAudio(cue.id);
         // loaded to a time (a Load cue, or Load to Time on this cue's own GO), else its own start
         const from = this.loadAt.get(cue.id) || (offset > 0 ? (Number(cue.from) || 0) + offset : 0) || Number(cue.from) || 0;    // `from`: starts this far into its file
@@ -1778,7 +1784,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
       case 'picture': {
         // a still image, a title or a camera on the stage: like a Mic cue, it has no end of its own; it runs
         // until it is stopped or faded out, or for its `duration`
-        if (cue.file && this.missing.has(cue.file)) { this.log(`MISSING FILE ${cue.file} (${cue.id})`); break; }
+        if (cue.file && this.missing.has(cue.file)) { this.log(`MISSING FILE ${cue.file} (${cue.id})`); this.lostHook(cue); break; }
         if (this.running.has(cue.id)) this.stopAudio(cue.id);
         this.running.set(cue.id, { startedAt: this.clock.now(), from: Math.max(0, offset), file: `picture:${cue.id}`, db: 0, fade: null, loop: false, live: true, still: true });
         this.showPicture(cue, 0, Number(cue.fadeIn) || 0);

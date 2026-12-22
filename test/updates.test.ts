@@ -2,11 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'events';
-import { createUpdates, feedFor, feedFile, feedReader, compareVersions, settingsOf, due, said, FEED, TEST_FEED, PAGE, DAY } from '../core/update/updates';
+import { createUpdates, agentOf, dayCounted, feedFor, feedFile, feedReader, compareVersions, settingsOf, due, said, FEED, TEST_FEED, PAGE, DAY } from '../core/update/updates';
 import type { UpdateConfig, UpdateToken, UpdateView } from '../core/update/updates';
 
 /** The stand-in's own counters, beside what the controller needs of an updater. */
 interface FakeUpdater extends EventEmitter {
+  requestHeaders?: Record<string, number | string | string[] | undefined> | null;
   feeds: { provider: string; url: string; channel?: string }[]; checks: number; downloads: number; installed: number; latest: string; fail: Error | null;
   setFeedURL(o: { provider: string; url: string; channel?: string }): number;
   checkForUpdates(): Promise<{ isUpdateAvailable: boolean }>;
@@ -110,7 +111,7 @@ test('an offline check is silent by itself, plain when asked, and tried again an
   u.tick(); await flush();
   assert.equal(updater.checks, 1);
   assert.deepEqual(world.said, [], 'nothing said');
-  assert.equal(world.config.updates, undefined, 'a check that got no answer is not counted');
+  assert.equal(world.config.updates!.lastCheck, undefined, 'a check that got no answer is not counted');
   u.tick(); await flush();
   assert.equal(updater.checks, 1, 'not again at once');
   world.now += 3600e3; u.tick(); await flush();
@@ -242,4 +243,48 @@ test('a .deb install: the same version or an older one is not offered; a missing
 
 test('Windows refusing an installer signed by someone else is said in plain words', () => {
   assert.match(said(new Error('ERR_UPDATER_INVALID_SIGNATURE: New version 1.0.0 is not signed by the application owner: publisherNames: X')), /^Windows refused the new version: it is not signed by the same publisher/);
+});
+
+test('the days used: one a day, kept to 6, and only a bucket of them is ever said', () => {
+  let d = dayCounted(undefined, '2026-12-01');
+  assert.deepEqual(d, { n: 1, last: '2026-12-01' });
+  assert.equal(dayCounted(d, '2026-12-01'), d, 'the same day is not counted twice');
+  const said = [agentOf('0.3.0', d.n)];
+  for (let i = 2; i <= 9; i++) { d = dayCounted(d, `2026-12-0${i}`); said.push(agentOf('0.3.0', d.n)); }
+  assert.deepEqual(d, { n: 6, last: '2026-12-06' }, 'it stops at 6, and at that day');
+  assert.deepEqual([...new Set(said)], ['EndlessCues/0.3.0 (days 1)', 'EndlessCues/0.3.0 (days 2-5)', 'EndlessCues/0.3.0 (days 6+)']);
+  assert.equal(agentOf('0.3.0'), 'EndlessCues/0.3.0');
+});
+
+test('an automatic check says the version and the bucket; one asked for, the version alone; a download, neither', async () => {
+  const { u, updater, world } = rig({ latest: '0.3.0-alpha.3' });
+  const agents: unknown[] = [];
+  const check = updater.checkForUpdates.bind(updater), get = updater.downloadUpdate.bind(updater);
+  updater.checkForUpdates = () => { agents.push(updater.requestHeaders && updater.requestHeaders['User-Agent']); return check(); };
+  let onDownload: unknown = 'not asked';
+  updater.downloadUpdate = (tk) => { onDownload = updater.requestHeaders; return get(tk); };
+  world.mode = 'edit'; world.sounding = false;
+  u.tick(); await new Promise((r) => setImmediate(r));
+  await u.check({ manual: true });
+  assert.deepEqual(agents, ['EndlessCues/0.3.0-alpha.2 (days 1)', 'EndlessCues/0.3.0-alpha.2']);
+  u.download(); await new Promise((r) => setImmediate(r));
+  assert.equal(onDownload, null);
+  assert.equal(world.config.updates!.days!.n, 1);
+});
+
+test('switched off, no days are counted and nothing is sent by itself', () => {
+  const { u, updater, world } = rig({ config: { updates: { auto: false } } });
+  world.mode = 'edit'; world.sounding = false;
+  u.countDay(); u.tick();
+  assert.equal(updater.checks, 0);
+  assert.equal(world.config.updates!.days, undefined);
+});
+
+test('a .deb install’s check gives the same words to its GET', async () => {
+  const seen: Record<string, string>[] = [];
+  const updater = feedReader({ version: '0.3.0', file: 'latest-linux.yml', get: async (_url, headers) => { seen.push(headers); return 'version: 0.3.0\n'; } });
+  let config: UpdateConfig = {};
+  const u = createUpdates({ updater, version: '0.3.0', installs: false, getConfig: () => config, saveConfig: (c) => { config = { ...config, ...c }; } });
+  await u.check(); await u.check({ manual: true });
+  assert.deepEqual(seen, [{ 'User-Agent': 'EndlessCues/0.3.0 (days 1)' }, { 'User-Agent': 'EndlessCues/0.3.0' }]);
 });

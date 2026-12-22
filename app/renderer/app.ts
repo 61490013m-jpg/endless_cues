@@ -1,5 +1,5 @@
 // Endless Cues — the window. A view of the show host (app/main/host.ts): it sends commands and draws the state it is pushed.
-import { html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, ec, cmd, edit, setCue, setErrorHandler, clock, cx, typingIn, mod, keys, flatten, sectionsIn, indexCues, parseTime, comboOf, keymapOf, defaultKeyOf, DEFAULT_COMBOS, nextNumber, t, tn, inSentence } from './lib.js';
+import { html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, ec, cmd, edit, setCue, setErrorHandler, clock, cx, typingIn, mod, keys, flatten, sectionsIn, indexCues, parseTime, comboOf, keymapOf, defaultKeyOf, DEFAULT_COMBOS, keysOf, comboLabel, nextNumber, t, tn, inSentence } from './lib.js';
 import { CueList, ProposalBar, OutsideBar, NEXT_CONTINUE, HAS_DURATION, listScroll } from './CueList.js';
 import { SectionStrip, foldAll } from './Sections.js';
 import { Inspector } from './Inspector.js';
@@ -14,7 +14,7 @@ import { AddedChooser } from './Kinds.js';
 import { Rig, rigDot, layFixture, rigTitle } from './Rig.js';
 import { Resident, QirxSign, qirxState } from './Qirx.js';
 import { useReport, ReportForm } from './Report.js';
-import { useUpdate, UpdateLine } from './Update.js';
+import { useUpdate, UpdateLine, WhatsNew } from './Update.js';
 import { LV } from './ListTools.js';
 import { AddMore } from './AddCue.js';
 import { LogDrawer } from './LogView.js';
@@ -50,23 +50,41 @@ declare global {
   }
 }
 
-function Welcome({ onDismiss }: { onDismiss: () => void }) {
-  const [recent, setRecent] = useState<{ name: string; path: string }[]>([]);
-  useEffect(() => { ec.app({ op: 'recent' }).then((r) => setRecent(r.recent || [])); }, []);
+function Welcome({ onDismiss, info }: { onDismiss: () => void; info: Info }) {
+  const [known, setRecent] = useState<{ name: string; path: string }[] | null>(null);
+  useEffect(() => { ec.app({ op: 'recent' }).then((r) => setRecent(r.recent || []), () => setRecent([])); }, []);
+  // someone with no recent shows is offered the demo first (nothing is drawn until that is known, so no button moves)
+  const recent = known || [], fresh = !!known && !known.length, go = keysOf('go', info.keys)[0];
+  const demo = html`<button class=${cx('btn', fresh && 'primary')} data-start-demo onClick=${() => ec.app({ op: 'demo' })}>${t('Open the demo show')}</button>`;
   return html`<div class="welcome"><div class="box">
     <img class="mark" src="images/mark.svg" alt="" />
     <h1>Endless Cues <small>${t('public beta')}</small></h1>
-    <p>${t('Start a show, open one, or try the demo.')}</p>
-    <div class="acts">
-      <button class="btn primary" onClick=${onDismiss}>${t('New show')}</button>
+    <p>${fresh ? (go ? t('New here? Open the demo show and press {key}.', { key: comboLabel(go) }) : t('New here? Open the demo show.')) : t('Start a show, open one, or try the demo.')}</p>
+    <div class="acts" style=${known ? null : 'visibility:hidden'}>
+      ${fresh ? demo : null}
+      <button class=${cx('btn', !fresh && 'primary')} data-start-new onClick=${onDismiss}>${t('New show')}</button>
       <button class="btn" data-start-folder onClick=${() => ec.app({ op: 'start-in-folder' })} title=${t('A folder of sounds becomes the show. Nothing is moved.')}>${t('Start from a folder…')}</button>
       <button class="btn" onClick=${() => ec.app({ op: 'open' })}>${t('Open…')}</button>
-      <button class="btn" onClick=${() => ec.app({ op: 'demo' })}>${t('Open the demo show')}</button>
+      ${fresh ? null : demo}
       <button class="btn" onClick=${() => ec.app({ op: 'import-qlab' })} title=${t('A QLab 5 or QLab 4 workspace')}>${t('Import from QLab…')}</button>
     </div>
     ${recent.length > 0 && html`<div class="recent"><div class="label">${t('Recent')}</div>
       ${recent.map((r) => html`<button onClick=${() => ec.app({ op: 'open-path', path: r.path })}><b>${r.name}</b><span>${r.path}</span></button>`)}</div>`}
   </div></div>`;
+}
+
+/** A sound told to go whose file has gone, or cannot be read: which cue, which file, and the way to put it right. Its
+ *  buttons take no focus (Space stays GO); in Show mode, where the show is locked, it is words alone. */
+function FileTrouble({ x, name, cue, editMode, reveal }: { x: NonNullable<State['fileTrouble']>; name?: string; cue?: Cue; editMode: boolean; reveal: (id: string) => void }) {
+  const values = { cue: cue && cue.number ? t('Cue {number}', { number: cue.number }) : name || '', file: x.file };
+  const hold = (ev: MouseEvent) => ev.preventDefault();
+  return html`<div class="toast bad file-trouble" role="status" data-file-trouble=${x.why}>
+    <span>✕ ${x.why === 'missing' ? t('{cue}: {file} is missing', values) : t('{cue}: {file} cannot be read', values)}${x.more ? html` <span class="dim">${tn(x.more, 'and {n} more', 'and {n} more')}</span>` : null}</span>
+    ${editMode ? html`${x.why === 'missing'
+      ? html`<button class="btn small" data-file-find onMouseDown=${hold} onClick=${() => { cmd({ op: 'file-seen' }); ec.app({ op: 'relink' }); }}>${t('Find…')}</button>`
+      : html`<button class="btn small" data-file-show onMouseDown=${hold} onClick=${() => { cmd({ op: 'file-seen' }); reveal(x.id); }}>${t('Show the cue')}</button>`}
+      <button class="x" data-file-dismiss onMouseDown=${hold} onClick=${() => cmd({ op: 'file-seen' })} title=${t('Dismiss')}>×</button>` : null}
+  </div>`;
 }
 
 /** After a QLab workspace is imported: what came across, and what did not. Shown again by File ▸ Import Report… and
@@ -241,7 +259,7 @@ const locked = (s: State | null) => !s || !s.doc || (s.doc.settings.editing || {
 /** What the window's handlers read when they run (each the latest, kept on a ref). */
 interface Now {
   s: State; sel: string[]; drawer: string | null; settings: string | null | undefined; tool: string | null; view: string; checks: boolean;
-  pasteProps: Clip | null; report: boolean; goTab: (t: string) => void;
+  pasteProps: Clip | null; report: boolean; news: boolean; goTab: (t: string) => void;
   byId: CueIndex; list: List | null; cart: CartLayout | null; spot: string | null; rows: Row[];
   shut: Set<string>; setFolded: (next: Set<string>) => void; secs: ReturnType<typeof sectionsIn>;
   keymap: Map<string, string>; hotkeys: Map<string, string>;
@@ -281,6 +299,8 @@ function App() {
   const [focus, setFocus] = useState<{ key: string; n: number; pick?: boolean } | null>(null);           // { key, n }: a field the inspector is asked to bring forward
   // something went wrong (core/report/issues.ts): the status bar offers to report it; in Show mode only a mark until Edit
   const [issue, setIssue] = useState<{ line: string } | null>(null);
+  // the last sitting closed unexpectedly (core/report/sitting.ts): offered in Edit until it is sent or put away
+  const [crash, setCrash] = useState(false);
   const askIssue = () => ec.app({ op: 'issue' }).then((r) => setIssue((r && r.issue) || null));
   useEffect(() => { askIssue(); }, []);
   // the side panel's Network section: hidden until asked for, remembered by this viewer (the ⋯ menu, or View)
@@ -321,8 +341,11 @@ function App() {
     const st = ref.current, one = st.sel.length === 1 && st.byId && st.byId.get(st.sel[0]);
     const where = st.settings ? `settings: ${st.settings}` : st.view === 'rig' ? 'rig' : 'cue list';
     return { view: `${where}${st.drawer ? ` + ${st.drawer} drawer` : ''}`, selected: one ? { number: one.cue.number || '', type: one.cue.type } : null, closeSettings: () => setSettings(null) };
-  });
+  });  useEffect(() => { if (!report.taken) ec.app({ op: 'report-crash' }).then((r) => setCrash(!!(r && r.crash))); }, [report.taken]);
+
   ref.current.report = !!report.taken;
+  const [news, setNews] = useState(false);          // What's New, up (Update.ts)
+  ref.current.news = news;
   const update = useUpdate();          // a newer version (Update.ts): one line in the title bar, never in Show mode
   // a show just read from a QLab file says what came across, in the cue list
   useEffect(() => { if (s && s.imported) setView('cues'); }, [s && s.imported]);
@@ -336,6 +359,7 @@ function App() {
       if (action === 'settings') setSettings('show');
       else if (action === 'help-keys') setSettings('keys');
       else if (action === 'help-cli') setSettings('cli');
+      else if (action === 'whats-new') { setSettings(null); setNews(true); }
       else if (action === 'tool-hold') cmd({ op: 'hold' }).then((r) => { if (r && r.error) say(r.error, true); });
       else if (action === 'assistant') { if (modeRef.current !== 'show') setDrawer((d) => (d === 'assistant' ? null : 'assistant')); }
       else if (action === 'assistant-open') { if (modeRef.current !== 'show') setDrawer('assistant'); }
@@ -715,6 +739,7 @@ function App() {
       if (!st.s || !st.s.doc) return;
       if (st.pasteProps) return;              // the chooser is up: Enter and Esc are its own
       if (st.report) return;                  // so is Report a problem
+      if (st.news) return;                    // and What's New
       const typing = typingIn();
       if (e.key === 'Escape') {
         if (typing) return;                 // Esc in a field cancels the typing (the field's own business); it never panics
@@ -932,7 +957,7 @@ function App() {
         onChange=${(e: Event) => { const l = s.doc.lists.find((x) => x.name === (e.target as HTMLSelectElement).value); setView('cues'); setSel([]); setSpot(null); if (l && l.cart) setCartId(l.id); else { setCartId(null); cmd({ op: 'list', name: (e.target as HTMLSelectElement).value }); } }}>${s.doc.lists.map((l) => html`<option value=${l.name}>${l.cart ? `▦ ${l.name}` : l.name}${(s.engine.lists.find((x) => x.name === l.name) || {}).live && l.name !== s.engine.listName ? ' ▶' : ''}</option>`)}</select>`}
       ${cart && engineList && !engineList.cart && html`<button class="chip" onClick=${() => { setCartId(null); setSel([]); }} title=${t('Back to the list GO runs')}>${t('GO runs {list}', { list: engineList.name })}</button>`}
       <div class="grow" style="-webkit-app-region:drag;align-self:stretch"></div>
-      <${UpdateLine} u=${update} s=${s} say=${say} />
+      <${UpdateLine} u=${update} s=${s} say=${say} openNews=${() => setNews(true)} />
       ${s.away && html`<span class="away-line" data-away title=${t('Until then nothing listens on the network, nothing is sent to equipment, and no clock, OSC, MIDI or timecode trigger starts a cue.')}><span>${t('This show came from another computer. Its network features are off until you turn them on.')}</span>
         <button class="btn small" data-turn-on onMouseDown=${(ev: MouseEvent) => ev.preventDefault()} onClick=${() => cmd({ op: 'turn-on' }).then((r) => { if (r && r.error) say(r.error, true); })}>${t('Turn on')}</button></span>`}
       ${running.map((m) => html`<button class=${cx('chip', m.status && !m.status.ok && 'bad')} onClick=${() => setSettings('modules')} title=${m.status ? m.status.text : ''}><span class=${cx('dot', m.status && m.status.ok ? 'go' : 'danger')}></span>${m.name}</button>`)}
@@ -988,7 +1013,7 @@ function App() {
           editMode=${editMode} editing=${editing} setEditing=${setEditing} info=${info} pending=${pending} />`}
         <${Playing} s=${s} byId=${byId} selected=${selected} size=${(info.view || {}).rowSize} />
         ${editMode && !inspectorOut && html`<${Inspector} s=${s} info=${info} selected=${selected} byId=${byId} pending=${pending} focus=${focus} reveal=${reveal} say=${say} openSettings=${setSettings} />`}
-        ${empty && s.show.untitled && !welcomed && !s.imported && html`<${Welcome} onDismiss=${() => setWelcomed(true)} />`}
+        ${empty && s.show.untitled && !welcomed && !s.imported && html`<${Welcome} info=${info} onDismiss=${() => setWelcomed(true)} />`}
         ${s.imported && html`<${Imported} r=${s.imported} info=${info} close=${() => cmd({ op: 'import-seen' })} />`}
       </div>
       <${Sidebar} s=${s} byId=${byId} openSettings=${setSettings} openMonitor=${() => setDrawer('monitor')} pending=${pending} resident=${resident} network=${sideNet} />`}
@@ -1007,7 +1032,10 @@ function App() {
       ${warns.length > 0 && html`<button class="warns" onClick=${() => setChecks(!checks)} title=${warns.map((p) => `${s.labels[p.id] || p.id}: ${p.why}`).join('\n')}>▲ ${tn(warns.length, '{n} warning', '{n} warnings')}</button>`}
       ${flaggedCount > 0 && html`<button class="flags" onClick=${() => setChecks(!checks)} title=${keys(t('The flagged cues, listed (⇧⌘F)'))}>⚑ ${tn(flaggedCount, '{n} flagged', '{n} flagged')}</button>`}
       ${!editMode && html`<span style="color:var(--standby)">${t('SHOW MODE — editing is locked')}</span>`}
-      ${issue ? (editMode
+      ${crash && editMode ? html`<span class="issue" data-crash>${t('Endless Cues closed unexpectedly. Send a report?')}
+            <button class="btn small" data-crash-report onClick=${() => report.open({ crash: true })}>${t('Report')}</button>
+            <button class="x" data-crash-dismiss onClick=${() => { ec.app({ op: 'report-crash-dismiss' }); setCrash(false); }} title=${t('Dismiss')}>×</button></span>` : null}
+      ${issue && !(crash && editMode) ? (editMode
         ? html`<span class="issue" data-issue title=${issue.line}>${t('Something went wrong. Report it?')}
             <button class="btn small" data-issue-report onClick=${() => { report.open({ issue: issue.line }); ec.app({ op: 'issue-dismiss' }); setIssue(null); }}>${t('Report')}</button>
             <button class="x" data-issue-dismiss onClick=${() => { ec.app({ op: 'issue-dismiss' }); setIssue(null); }} title=${t('Dismiss')}>×</button></span>`
@@ -1016,7 +1044,7 @@ function App() {
       <span class="grow"></span>
       ${s.mixer.muted && html`<span class="warns">${t('output muted (test run)')}</span>`}
       <button data-output-device onClick=${() => setSettings('audio')} title=${s.mixer.engine.failed ? t('The native engine failed: {why}', { why: s.mixer.engine.failed }) : t('The output, and the engine making the sound')}>${(s.mixer.devices.find((d) => d.id === s.mixer.device) || {}).label || t('System default output')}<span class="dim" data-audio-engine-used> · ${s.mixer.engine.using === 'native' ? t('Native') : 'Web Audio'}</span></button>
-      <button data-report-open onMouseDown=${(ev: MouseEvent) => ev.preventDefault()} onClick=${() => report.open()} title=${t('Report a problem, or send an idea')}>${t('Report')}</button>
+      <button data-report-open onMouseDown=${(ev: MouseEvent) => ev.preventDefault()} onClick=${() => report.open()} title=${t('Report a problem, or send an idea')}>${t('Report a bug or idea')}</button>
       <span>${t('public beta · v{version}', { version: info.version })}</span>
     </div>
     ${checks && html`<${Checks} s=${s} byId=${byId} reveal=${reveal} close=${() => setChecks(false)} openRig=${() => { setChecks(false); setView('rig'); }} />`}
@@ -1024,7 +1052,9 @@ function App() {
       onPaste=${async (ks: string[]) => { lastProps.current = ks; setPasteProps(null); const r = await cmd({ op: 'clip-props', ids: sel, keys: ks }); if (r && !r.error) say(keys(t('{properties} pasted onto {cues} — ⌘Z undoes it', { properties: tn(ks.length, '{n} property', '{n} properties'), cues: tn(r.count, '{n} cue', '{n} cues') }))); }} />`}
     ${runFrom && html`<${RunFrom} key=${runFrom.id} id=${runFrom.id} label=${runFrom.label} close=${() => setRunFrom(null)} say=${say} />`}
     ${editMode && s.added ? html`<${AddedChooser} s=${s} info=${info} byId=${byId} />` : null}
+    ${s.fileTrouble && html`<${FileTrouble} key=${s.fileTrouble.at} x=${s.fileTrouble} name=${s.labels[s.fileTrouble.id]} cue=${byId.get(s.fileTrouble.id)?.cue} editMode=${editMode} reveal=${reveal} />`}
     ${notice && html`<div class=${cx('toast', toast && toast.bad && !hostLast && 'bad')}>${notice}</div>`}
+    ${news && html`<${WhatsNew} close=${() => setNews(false)} />`}
     ${report.taken && html`<${ReportForm} key=${report.taken.capturedAt} taken=${report.taken} close=${report.close} />`}
     ${settings && html`<${Settings} s=${s} info=${info} section=${settings} setSection=${setSettings} close=${() => setSettings(null)} say=${say} review=${() => { setSettings(null); setDrawer('assistant'); }} refreshInfo=${() => ec.init().then((i) => { document.documentElement.dataset.theme = i.theme; setInfo(i); })} />`}
   </div>`;
