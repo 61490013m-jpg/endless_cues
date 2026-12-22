@@ -742,8 +742,11 @@ button.chip.warn:hover { background: var(--standby-wash); }
 .wave .pin::before { content: ""; position: absolute; top: -1px; left: -6px; border: 5px solid transparent; border-top-color: var(--accent); }
 
 /* the mixer folded to its heading: a line under it for each thing turned down or wrong */
-.mixer-fold { border: 0; background: none; padding: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.mixer-fold { white-space: nowrap; flex: none; border: 0; background: none; padding: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
 .mixer-fold:hover { color: var(--text-0); }
+/* (Defaults cannot be pressed in Show mode: its room goes to the word that says why) */
+.mixer-locked h4 .btn:disabled { display: none; }
+.mixer-locked .lock-word { white-space: nowrap; }
 .mixer-folded h4 { margin-bottom: 0; }
 .mixer-folded .sent { margin-top: 6px; }
 .mixer-folded .sent.warn { color: var(--standby); }

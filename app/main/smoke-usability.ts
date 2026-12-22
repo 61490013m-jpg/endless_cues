@@ -75,7 +75,9 @@ async function run({ host, win, check, until, page, sleep, shot }: Pick<Smoke, '
   const five = top().find((c) => c.number === '5')!, kept = fs.readFileSync(bell);
   const broken = () => snap().problems.filter((p) => p.level === 'error').length;
   await page('document.activeElement && document.activeElement.blur()');
-  if (await has('[data-issue-dismiss]')) await click('[data-issue-dismiss]');
+  // (a problem an earlier part of the run made on purpose may still be offered: in Show mode as a mark, with no button to
+  // put it away until Edit is drawn)
+  await until(async () => { if (await has('[data-issue-dismiss]')) await click('[data-issue-dismiss]'); return !(await has('[data-issue], [data-issue-mark]')); }, 3000);
   fs.rmSync(bell);
   host.cmd({ op: 'jump', number: '5' });
   await sleep(400);
