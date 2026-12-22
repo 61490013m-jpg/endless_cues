@@ -21,6 +21,8 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+
+## 0.3.0-beta.3 · 2026-12-22
 - **A missing sound says which cue and which file.** A sound whose file goes missing or can't be read while a show is open says so at its GO ("Cue 5: bell.wav is missing"), with a button to find it. The cue is marked at once, and the mark goes when the file is back.
 - **An easier first launch.** It points to the demo show, whose first GOs now each play something, and an empty cue list says which keys are GO and Panic. (A demo you have already opened keeps its old order.)
 - **Selecting a sound opens its Audio tab.** The tab you choose is remembered for each type of cue.
